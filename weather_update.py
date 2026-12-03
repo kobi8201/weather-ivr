@@ -589,16 +589,60 @@ def is_blocked_holy_time(now, forecasts, guard, yomtov):
     return (holy_today and now < after) or (holy_tomorrow and now >= before)
 
 
+# ---------------------------------------------------------------- קול
+def make_audio(text, out_path, voice, rate):
+    """הופך טקסט לקובץ MP3 בקול ברור (Microsoft Edge TTS)."""
+    import asyncio
+    import edge_tts
+
+    async def run():
+        await edge_tts.Communicate(text, voice, rate=rate).save(out_path)
+
+    asyncio.run(run())
+    if os.path.getsize(out_path) < 1000:
+        raise RuntimeError("קובץ הקול שנוצר ריק")
+    return out_path
+
+
 # ---------------------------------------------------------------- העלאה
-def yemot_upload(token, path, text):
-    resp = http_post_form(YEMOT_API + "UploadTextFile", {"token": token, "what": path, "contents": text})
+def yemot_json(resp):
     try:
         j = json.loads(resp)
     except ValueError:
         raise RuntimeError("תשובה לא צפויה מימות: " + resp[:300])
     if j.get("responseStatus") != "OK":
-        raise RuntimeError("ההעלאה לימות נכשלה: " + resp[:300])
+        raise RuntimeError("פעולה בימות נכשלה: " + resp[:300])
     return j
+
+
+def yemot_upload_audio(token, path, file_path):
+    """העלאת קובץ שמע; ימות ממירה אותו לפורמט שלה (convertAudio=1)."""
+    boundary = "----weather" + os.urandom(8).hex()
+    with open(file_path, "rb") as f:
+        data = f.read()
+    crlf = "\r\n"
+    body = b""
+    for k, val in (("token", token), ("path", path), ("convertAudio", "1")):
+        body += f'--{boundary}{crlf}Content-Disposition: form-data; name="{k}"{crlf}{crlf}{val}{crlf}'.encode()
+    body += (f'--{boundary}{crlf}Content-Disposition: form-data; name="file"; filename="update.mp3"{crlf}'
+             f"Content-Type: audio/mpeg{crlf}{crlf}").encode() + data + crlf.encode()
+    body += f"--{boundary}--{crlf}".encode()
+    req = urllib.request.Request(YEMOT_API + "UploadFile", data=body, headers={
+        "Content-Type": f"multipart/form-data; boundary={boundary}", "User-Agent": "weather-ivr/2.0"})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        return yemot_json(r.read().decode("utf-8"))
+
+
+def yemot_delete(token, path):
+    try:
+        yemot_json(http_post_form(YEMOT_API + "FileAction", {"token": token, "action": "delete", "what": path}))
+        print("נמחק קובץ ישן:", path)
+    except Exception:
+        pass  # הקובץ כבר לא קיים
+
+
+def yemot_upload(token, path, text):
+    return yemot_json(http_post_form(YEMOT_API + "UploadTextFile", {"token": token, "what": path, "contents": text}))
 
 
 # ---------------------------------------------------------------- main
@@ -607,6 +651,7 @@ def main():
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--config", default=os.path.join(HERE, "config.json"))
+    ap.add_argument("--audio", action="store_true", help="ב-dry-run: גם ליצור קובץ קול מקומי לדוגמה")
     args = ap.parse_args()
 
     with open(args.config, encoding="utf-8") as f:
@@ -661,7 +706,15 @@ def main():
     print("\n===== עדכון קצר =====\n" + summary)
     print("\n===== הרחבת מודלים =====\n" + models_txt)
 
+    # הכל בקובץ אחד: העדכון הקצר ואחריו ההרחבה
+    full_text = summary + "\n\n" + models_txt
+    v = cfg.get("voice", {})
+    mp3 = os.path.join(HERE, "output", "last_update.mp3")
+
     if args.dry_run:
+        if args.audio:
+            make_audio(full_text, mp3, v.get("name", "he-IL-AvriNeural"), v.get("rate", "+0%"))
+            print("\nקובץ קול לדוגמה:", mp3)
         print("\n(dry-run: לא הועלה)")
         return
 
@@ -671,8 +724,18 @@ def main():
     token = f"{number}:{password}"
     y = cfg["yemot"]
     base = y["extension_path"].rstrip("/")
-    yemot_upload(token, f"{base}/{y['summary_file']}", summary.replace("\n", " "))
-    yemot_upload(token, f"{base}/{y['models_file']}", models_txt.replace("\n", " "))
+    try:
+        make_audio(full_text, mp3, v.get("name", "he-IL-AvriNeural"), v.get("rate", "+0%"))
+        yemot_upload_audio(token, f"{base}/{y['audio_file']}", mp3)
+        print("הועלה קובץ קול:", f"{base}/{y['audio_file']}")
+    except Exception as e:
+        # גיבוי: אם יצירת הקול נכשלה - מעלים טקסט שימות תקריא, כדי שתמיד יהיה עדכון
+        print("אזהרה: הקול נכשל, מעלה טקסט במקום:", e, file=sys.stderr)
+        yemot_upload(token, f"{base}/{y['fallback_text_file']}", full_text.replace("\n", " "))
+        print("הועלה טקסט:", f"{base}/{y['fallback_text_file']}")
+        return
+    for old in y.get("remove_files", []):
+        yemot_delete(token, f"{base}/{old}")
     print("הועלה בהצלחה:", base)
 
 

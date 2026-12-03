@@ -12,8 +12,15 @@
   "yemot": {
     "_comment": "המספר והסיסמה לא נכתבים כאן - הם שמורים כסודות בגיטהאב",
     "extension_path": "ivr2:/00/2/8",
-    "summary_file": "000.tts",
-    "models_file": "001.tts"
+    "audio_file": "000.wav",
+    "fallback_text_file": "000.tts",
+    "remove_files": ["000.tts", "001.tts"]
+  },
+
+  "voice": {
+    "_comment": "he-IL-AvriNeural = קול גבר, he-IL-HilaNeural = קול אישה. rate = מהירות, למשל -10% לאט יותר",
+    "name": "he-IL-AvriNeural",
+    "rate": "-5%"
   },
 
   "nikud": true,
