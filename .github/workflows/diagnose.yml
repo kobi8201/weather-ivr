@@ -1,0 +1,23 @@
+name: בדיקת שלוחות
+
+on:
+  workflow_dispatch:
+    inputs:
+      paths:
+        description: "נתיבים לבדיקה, מופרדים ברווח"
+        default: "ivr2:/ ivr2:/00 ivr2:/00/7"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - env:
+          YEMOT_NUMBER: ${{ secrets.YEMOT_NUMBER }}
+          YEMOT_PASSWORD: ${{ secrets.YEMOT_PASSWORD }}
+          PYTHONIOENCODING: utf-8
+        run: python diagnose.py ${{ inputs.paths }}
