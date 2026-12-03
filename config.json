@@ -11,7 +11,7 @@
 
   "yemot": {
     "_comment": "המספר והסיסמה לא נכתבים כאן - הם שמורים כסודות בגיטהאב",
-    "extension_path": "ivr2:/00/7",
+    "extension_path": "ivr2:/00/2/8",
     "summary_file": "000.tts",
     "models_file": "001.tts"
   },
