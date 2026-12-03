@@ -28,7 +28,7 @@ for path in sys.argv[1:] or ["ivr2:/", "ivr2:/00", "ivr2:/00/7"]:
     if isinstance(res, dict):
         print("status:", res.get("responseStatus"), res.get("message", ""))
         print("ini:", res.get("thisPath"), res.get("extType"), json.dumps(res.get("ini", ""), ensure_ascii=False)[:400])
-        print("dirs:", [d.get("name") for d in res.get("dirs", [])][:40])
+        print("dirs:", [d.get("name") for d in res.get("dirs", []) if len(d.get("name","")) < 6])
         files = res.get("files", [])
         print("files count:", len(files))
         if files:
