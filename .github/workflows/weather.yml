@@ -1,0 +1,53 @@
+name: עדכון מזג אוויר לימות המשיח
+
+on:
+  schedule:
+    # רץ כל שעה בדקה 50 (UTC). הסקריפט עצמו מחליט לפי שעון ישראל
+    # ולפי config.json אם עכשיו זמן עדכון, כך ששעון קיץ/חורף מטופל אוטומטית.
+    - cron: "50 * * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "להעלות עדכון עכשיו (גם אם זה לא זמן מתוזמן)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: weather
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: הפקה והעלאה
+        env:
+          YEMOT_NUMBER: ${{ secrets.YEMOT_NUMBER }}
+          YEMOT_PASSWORD: ${{ secrets.YEMOT_PASSWORD }}
+          PYTHONIOENCODING: utf-8
+        run: |
+          if [ "${{ inputs.force }}" = "true" ]; then
+            python weather_update.py --force
+          else
+            python weather_update.py
+          fi
+
+      - name: שמירת העדכון האחרון בהיסטוריה
+        run: |
+          if [ -f output/last_update.txt ]; then
+            git config user.name "weather-bot"
+            git config user.email "weather-bot@users.noreply.github.com"
+            git add output/last_update.txt
+            git commit -m "עדכון מזג אוויר $(TZ=Asia/Jerusalem date '+%Y-%m-%d %H:%M')" || true
+            git push || true
+          fi
