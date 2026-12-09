@@ -4,7 +4,7 @@
   "yemot": {
     "_comment": "מספר המערכת והסיסמה לא נכתבים כאן - הם שמורים כסודות בגיטהאב (YEMOT_NUMBER, YEMOT_PASSWORD)",
     "base": "ivr2:",
-    "national": "/1",
+    "national": "/10",
     "week": "/3",
     "models": "/4",
     "cities_root": "/2"
