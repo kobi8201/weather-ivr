@@ -2,13 +2,17 @@ name: עדכון מזג אוויר לימות המשיח
 
 on:
   schedule:
-    # רץ כל שעה בדקה 50 (UTC). הסקריפט עצמו מחליט לפי שעון ישראל
-    # ולפי config.json אם עכשיו זמן עדכון, כך ששעון קיץ/חורף מטופל אוטומטית.
-    - cron: "50 * * * *"
+    # בודק כל חצי שעה בין 05:00 ל-23:30 (שעון ישראל, חורף). הסקריפט עצמו מחליט אם הגיע
+    # זמן עדכון, משלים עדכון שהתפספס, ולא מפרסם בשבת ובחג.
+    - cron: "7,37 3-21 * * *"
   workflow_dispatch:
     inputs:
       force:
-        description: "להעלות עדכון עכשיו (גם אם זה לא זמן מתוזמן)"
+        description: "לפרסם עדכון עכשיו (גם אם זה לא זמן מתוזמן). בשבת ובחג לא יפורסם."
+        type: boolean
+        default: false
+      setup:
+        description: "להעלות מחדש את הודעות התפריטים"
         type: boolean
         default: false
 
@@ -31,7 +35,12 @@ jobs:
           python-version: "3.12"
 
       - name: התקנת מנוע הקול
-        run: pip install --quiet edge-tts
+        run: pip install --quiet --disable-pip-version-check edge-tts || echo "edge-tts לא הותקן - יעלה טקסט במקום קול"
+
+      - name: בדיקות לוח זמנים
+        env:
+          PYTHONIOENCODING: utf-8
+        run: python tests/test_schedule.py > /dev/null
 
       - name: הפקה והעלאה
         env:
@@ -39,18 +48,24 @@ jobs:
           YEMOT_PASSWORD: ${{ secrets.YEMOT_PASSWORD }}
           PYTHONIOENCODING: utf-8
         run: |
-          if [ "${{ inputs.force }}" = "true" ]; then
-            python weather_update.py --force
+          if [ "${{ inputs.setup }}" = "true" ]; then
+            python run.py --setup
+          elif [ "${{ inputs.force }}" = "true" ]; then
+            python run.py --force
           else
-            python weather_update.py
+            python run.py
           fi
 
-      - name: שמירת העדכון האחרון בהיסטוריה
+      - name: שמירת מצב והיסטוריה
+        if: always()
         run: |
-          if [ -f output/last_update.txt ]; then
-            git config user.name "weather-bot"
-            git config user.email "weather-bot@users.noreply.github.com"
-            git add output/last_update.txt
-            git commit -m "עדכון מזג אוויר $(TZ=Asia/Jerusalem date '+%Y-%m-%d %H:%M')" || true
-            git push || true
-          fi
+          git config user.name "weather-bot"
+          git config user.email "weather-bot@users.noreply.github.com"
+          git add output/state.json output/last_update.txt 2>/dev/null || true
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "עדכון מזג אוויר $(TZ=Asia/Jerusalem date '+%Y-%m-%d %H:%M')"
+          for i in 1 2 3; do
+            git pull --rebase --quiet && git push --quiet && exit 0
+            sleep 5
+          done
+          echo "לא הצלחתי לשמור את המצב בגיטהאב" && exit 1
