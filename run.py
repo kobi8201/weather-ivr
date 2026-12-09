@@ -25,6 +25,7 @@ import tempfile
 from datetime import datetime, timedelta, timezone
 
 from wx import texts
+from wx.numbers import spell_numbers
 from wx.data import build_points, fetch_ensemble, fetch_models, fetch_points, fetch_yomtov_dates
 from wx.schedule import HolyCalendar, due_slot
 from wx.util import heb_day, log, warn
@@ -104,6 +105,16 @@ def validate(key, text):
             raise RuntimeError(f"מספר חשוד ({n}) בטקסט של {key}")
 
 
+def validate_spoken(key, text):
+    """בדיקה לפני הקראה: כל מילה מנוקדת ואין ספרות - כדי שהקול לא יטעה."""
+    if re.search(r"\d", text):
+        raise RuntimeError(f"נשארו ספרות בטקסט של {key}")
+    bare = sorted({w for w in re.findall(r"[א-ת֑-ׇ]+", text)
+                   if len(w) > 1 and not NIKUD_RE.search(w)})
+    if bare:
+        raise RuntimeError(f"מילים בלי ניקוד ב-{key}: {bare[:5]}")
+
+
 # ---------------------------------------------------------------- הפקה
 def produce(cfg, now, regions, cities, alerts, state):
     """מחזיר {נתיב_שלוחה: טקסט}. פינה שנכשלה בהפקה - משמיטים (הקובץ הקודם נשאר בקו)."""
@@ -114,7 +125,9 @@ def produce(cfg, now, regions, cities, alerts, state):
         try:
             t = fn()
             validate(key, t)
-            out[key] = t
+            spoken = spell_numbers(t)
+            validate_spoken(key, spoken)
+            out[key] = spoken
         except Exception as e:  # noqa: BLE001
             errors.append(f"{key}: {e}")
             warn("הפקה נכשלה:", key, e)
@@ -174,7 +187,9 @@ def publish(cfg, files, state, dry_audio_dir=None):
 
 
 def setup_menus(cfg, dry):
-    msgs = texts.menu_texts(cfg)
+    msgs = {k: spell_numbers(v) for k, v in texts.menu_texts(cfg).items()}
+    for k, v in msgs.items():
+        validate_spoken(k or "ראשי", v)
     log("הודעות תפריט:")
     for k, t in msgs.items():
         log(f"  [{k or 'ראשי'}] {t}")
