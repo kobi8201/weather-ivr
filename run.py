@@ -1,0 +1,316 @@
+# -*- coding: utf-8 -*-
+"""
+קו מזג האוויר - הפקה ופרסום אוטומטיים.
+
+  python run.py              הרצה רגילה: בודק אם הגיע זמן עדכון, ואם כן מפיק ומעלה הכל
+  python run.py --dry-run    מדפיס את כל הטקסטים, לא מעלה כלום
+  python run.py --dry-run --audio   כמו למעלה, וגם יוצר קבצי קול לדוגמה בתיקייה output/sample
+  python run.py --force      מפרסם עכשיו גם אם זה לא זמן עדכון (אבל לא בשבת/חג)
+  python run.py --setup      מעלה את הודעות התפריטים (פעם אחת, או אחרי שינוי ערים)
+
+עמידות בתקלות:
+  * כל פנייה לרשת עם ניסיונות חוזרים.
+  * מודלים/אנסמבלים חסרים לא מפילים את העדכון - רק משמיטים את החלק שתלוי בהם.
+  * קודם מפיקים את כל הקבצים, ורק אז מעלים. אם הקול נכשל - מעלים טקסט שימות מקריאה.
+  * משבצת שלא פורסמה תפורסם בהרצה הבאה (עד grace_hours), ואם עברו 20 שעות בלי עדכון - מעדכנים מיד.
+  * לא מפרסמים בשבת ובחג, גם אם ביקשו --force.
+"""
+import argparse
+import asyncio
+import json
+import os
+import re
+import sys
+import tempfile
+from datetime import datetime, timedelta, timezone
+
+from wx import texts
+from wx.data import build_points, fetch_ensemble, fetch_models, fetch_points, fetch_yomtov_dates
+from wx.schedule import HolyCalendar, due_slot
+from wx.util import heb_day, log, warn
+from wx.yemot import Yemot
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(HERE, "output")
+STATE = os.path.join(OUT, "state.json")
+NIKUD_RE = re.compile("[֑-ׇ]")
+BAD_TEXT = re.compile(r"None|nan|\{|\}|\[|\]|inf")
+
+
+# ---------------------------------------------------------------- מצב
+def load_state():
+    try:
+        with open(STATE, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(st):
+    os.makedirs(OUT, exist_ok=True)
+    tmp = STATE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(st, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, STATE)
+
+
+def israel_now(offset_seconds):
+    return datetime.now(timezone.utc).astimezone(timezone(timedelta(seconds=offset_seconds))).replace(tzinfo=None)
+
+
+# ---------------------------------------------------------------- קול
+def make_audio_files(items, voice, rate):
+    """items: [(key, text, mp3_path)]. מחזיר את קבוצת המפתחות שהצליחו."""
+    try:
+        import edge_tts
+    except ImportError:
+        warn("edge-tts לא מותקן - כל הקבצים יעלו כטקסט")
+        return set()
+
+    sem = asyncio.Semaphore(4)
+    ok = set()
+
+    async def one(key, text, path):
+        async with sem:
+            for k in range(3):
+                try:
+                    await asyncio.wait_for(edge_tts.Communicate(text, voice, rate=rate).save(path), timeout=120)
+                    if os.path.getsize(path) > 2000:
+                        ok.add(key)
+                        return
+                    raise RuntimeError("קובץ קול קטן מדי")
+                except Exception as e:  # noqa: BLE001
+                    warn(f"קול נכשל ל-{key} (ניסיון {k + 1}/3): {e}")
+                    await asyncio.sleep(3 * (k + 1))
+
+    async def run():
+        await asyncio.gather(*(one(*it) for it in items))
+
+    asyncio.run(run())
+    return ok
+
+
+def validate(key, text):
+    plain = NIKUD_RE.sub("", text)
+    if len(plain) < 40:
+        raise RuntimeError(f"טקסט קצר מדי ב-{key}")
+    if len(plain) > 9000:
+        raise RuntimeError(f"טקסט ארוך מדי ב-{key}")
+    m = BAD_TEXT.search(plain)
+    if m:
+        raise RuntimeError(f"ערך חסר בטקסט של {key}: '{m.group(0)}'")
+    for n in re.findall(r"\d+", plain):
+        if int(n) > 2100:
+            raise RuntimeError(f"מספר חשוד ({n}) בטקסט של {key}")
+
+
+# ---------------------------------------------------------------- הפקה
+def produce(cfg, now, regions, cities, alerts, state):
+    """מחזיר {נתיב_שלוחה: טקסט}. פינה שנכשלה בהפקה - משמיטים (הקובץ הקודם נשאר בקו)."""
+    th, y = cfg["thresholds"], cfg["yemot"]
+    out, errors = {}, []
+
+    def safe(key, fn):
+        try:
+            t = fn()
+            validate(key, t)
+            out[key] = t
+        except Exception as e:  # noqa: BLE001
+            errors.append(f"{key}: {e}")
+            warn("הפקה נכשלה:", key, e)
+
+    safe(y["national"], lambda: texts.national_text(regions, now, th, alerts))
+    is_motzash = heb_day(now.date()) == 6 or (heb_day(now.date()) == 0 and now.hour < 5)
+    if is_motzash:
+        safe(y["week"], lambda: texts.motzash_text(regions, cities, cfg, now, th))
+    else:
+        safe(y["week"], lambda: texts.week_text(regions, cities, cfg, now, th))
+    safe(y["models"], lambda: texts.models_text(regions, now, th, cfg["models"],
+                                                cfg.get("model_focus_regions", []), state.get("snapshot")))
+    for c in cities:
+        safe(c.cfg["path"], lambda c=c: texts.city_text(c, now, th))
+    return out, errors
+
+
+def publish(cfg, files, state, dry_audio_dir=None):
+    """files: {נתיב_שלוחה: טקסט} -> מעלה 000.wav (או 000.tts כגיבוי) לכל שלוחה."""
+    v = cfg.get("voice", {})
+    tmp = dry_audio_dir or tempfile.mkdtemp(prefix="wx")
+    items = []
+    for i, (path, text) in enumerate(files.items()):
+        items.append((path, text, os.path.join(tmp, f"f{i:03d}.mp3")))
+    ok_audio = make_audio_files(items, v.get("name", "he-IL-AvriNeural"), v.get("rate", "-5%"))
+    log(f"קול: {len(ok_audio)} מתוך {len(items)} קבצים הצליחו")
+    if dry_audio_dir:
+        return True
+
+    number, password = os.environ.get("YEMOT_NUMBER"), os.environ.get("YEMOT_PASSWORD")
+    if not number or not password:
+        sys.exit("חסרים YEMOT_NUMBER / YEMOT_PASSWORD")
+    ym = Yemot(number, password)
+    ym.check_login()
+    base = cfg["yemot"]["base"].rstrip("/")
+    kinds = state.setdefault("kinds", {})
+    failed = []
+    for path, text, mp3 in items:
+        ext = base + path.rstrip("/")
+        try:
+            if path in ok_audio:
+                ym.upload_audio(f"{ext}/000.wav", mp3)
+                if kinds.get(path) != "wav":
+                    ym.delete(f"{ext}/000.tts")
+                kinds[path] = "wav"
+            else:
+                ym.upload_text(f"{ext}/000.tts", text.replace("\n", " "))
+                ym.delete(f"{ext}/000.wav")
+                kinds[path] = "tts"
+            log("עלה:", ext)
+        except Exception as e:  # noqa: BLE001
+            failed.append(path)
+            warn("העלאה נכשלה:", ext, e)
+    if failed:
+        warn(f"{len(failed)} שלוחות לא עודכנו: {failed}")
+    return not failed
+
+
+def setup_menus(cfg, dry):
+    msgs = texts.menu_texts(cfg)
+    log("הודעות תפריט:")
+    for k, t in msgs.items():
+        log(f"  [{k or 'ראשי'}] {t}")
+    if dry:
+        return
+    v = cfg.get("voice", {})
+    tmp = tempfile.mkdtemp(prefix="wxm")
+    items = [(k, t, os.path.join(tmp, f"m{i}.mp3")) for i, (k, t) in enumerate(msgs.items())]
+    ok = make_audio_files(items, v.get("name", "he-IL-AvriNeural"), v.get("rate", "-5%"))
+    ym = Yemot(os.environ["YEMOT_NUMBER"], os.environ["YEMOT_PASSWORD"])
+    ym.check_login()
+    base = cfg["yemot"]["base"].rstrip("/")
+    for k, t, mp3 in items:
+        folder = base + ("/" + k if k else "/")
+        folder = folder.rstrip("/") if k else folder
+        target = (folder if folder.endswith("/") else folder + "/")
+        if k in ok:
+            ym.upload_audio(target + "M1000.wav", mp3)
+            ym.delete(target + "M1000.tts")
+        else:
+            ym.upload_text(target + "M1000.tts", t)
+        log("עלה תפריט:", target)
+
+
+# ---------------------------------------------------------------- main
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--audio", action="store_true")
+    ap.add_argument("--force", action="store_true")
+    ap.add_argument("--setup", action="store_true")
+    ap.add_argument("--now", help="לבדיקות: זמן מדומה, למשל 2026-12-11T06:40")
+    args = ap.parse_args()
+
+    with open(os.path.join(HERE, "config.json"), encoding="utf-8") as f:
+        cfg = json.load(f)
+
+    if args.setup:
+        setup_menus(cfg, args.dry_run)
+        return
+
+    state = load_state()
+    city_cfgs = texts.all_city_cfgs(cfg)
+    reg_cfgs = cfg["regions"]
+
+    # 1. תחזית בסיסית (חובה). בלעדיה אין עדכון - ונשאר העדכון הקודם בקו.
+    city_fc = fetch_points(city_cfgs)
+    reg_fc = fetch_points(reg_cfgs)
+    now = datetime.fromisoformat(args.now) if args.now else israel_now(city_fc[0].get("utc_offset_seconds", 7200))
+    cities = build_points(city_cfgs, city_fc)
+    by_name = {c.name: c for c in cities}
+    jlm = by_name.get("יְרוּשָׁלַיִם", cities[0])
+
+    # 2. לוח שבתות וחגים (עם גיבוי מהמצב השמור אם Hebcal לא זמין)
+    years = sorted({now.year, (now + timedelta(days=3)).year})
+    try:
+        yomtov = sorted(fetch_yomtov_dates(years))
+        state["yomtov"] = sorted(set(state.get("yomtov", [])) | set(yomtov))[-80:]
+    except Exception as e:  # noqa: BLE001
+        warn("לא הצלחתי לבדוק חגים, משתמש ברשימה השמורה:", e)
+        yomtov = state.get("yomtov", [])
+    cal = HolyCalendar(jlm.sunset, yomtov, cfg["shabbat_guard"])
+
+    # 3. האם עכשיו זמן עדכון?
+    regions_basic = build_points(reg_cfgs, reg_fc)
+    alerts = texts.detect_alerts(regions_basic, now.date(), cfg["thresholds"])
+    mode = cfg["boost"]["mode"]
+    boost_active = mode == "on" or (mode == "auto" and bool(alerts))
+    last = state.get("last_success")
+    last_dt = datetime.fromisoformat(last) if last else None
+    published = state.get("published", [])
+
+    if cal.blocked(now):
+        log(f"{now:%Y-%m-%d %H:%M} - שבת או חג. לא מפרסמים.")
+        if not args.dry_run:
+            return
+    slot = due_slot(now, cfg, cal, published, boost_active, last_dt)
+    if args.force or args.dry_run:
+        slot = slot or (now.replace(second=0, microsecond=0), "manual")
+    if not slot:
+        log(f"{now:%Y-%m-%d %H:%M} - אין עדכון שמחכה. יוצא.")
+        return
+    slot_time, slot_kind = slot
+    log(f"{now:%Y-%m-%d %H:%M} - מפרסם משבצת {slot_time:%Y-%m-%d %H:%M} ({slot_kind}), התראות: {len(alerts)}")
+
+    # 4. מודלים ואנסמבלים (לא חובה)
+    models = fetch_models(reg_cfgs, list(cfg["models"]))
+    ens = {"ecmwf_ifs025": fetch_ensemble(reg_cfgs, "ecmwf_ifs025"),
+           "gfs025": fetch_ensemble(reg_cfgs, "gfs025")}
+    regions = build_points(reg_cfgs, reg_fc, models, cfg["models"], ens)
+    alerts = texts.detect_alerts(regions, now.date(), cfg["thresholds"])
+
+    # 5. הפקה
+    files, errors = produce(cfg, now, regions, cities, alerts, state)
+    if cfg["yemot"]["national"] not in files:
+        sys.exit("העדכון הארצי נכשל בהפקה - לא מפרסמים כלום, העדכון הקודם נשאר בקו. " + "; ".join(errors))
+
+    os.makedirs(OUT, exist_ok=True)
+    with open(os.path.join(OUT, "last_update.txt"), "w", encoding="utf-8") as f:
+        f.write(f"עדכון {now:%Y-%m-%d %H:%M} (משבצת {slot_kind})\n\n")
+        for path, text in files.items():
+            f.write(f"===== {path} =====\n{text}\n\n")
+
+    if args.dry_run:
+        for path in [cfg["yemot"]["national"], cfg["yemot"]["week"], cfg["yemot"]["models"]] + \
+                [c["path"] for c in city_cfgs[:2]]:
+            if path in files:
+                log(f"\n===== {path} =====\n{files[path]}")
+        log(f"\nסה\"כ {len(files)} קבצים. שגיאות הפקה: {errors or 'אין'}")
+        if args.audio:
+            d = os.path.join(OUT, "sample")
+            os.makedirs(d, exist_ok=True)
+            sample = {k: files[k] for k in list(files)[:4]}
+            publish(cfg, sample, state, dry_audio_dir=d)
+            log("קבצי קול לדוגמה:", d)
+        log("(dry-run: לא הועלה כלום)")
+        return
+
+    if cal.blocked(israel_now(city_fc[0].get("utc_offset_seconds", 7200))):
+        log("נכנסה שבת/חג בזמן ההפקה - לא מפרסמים.")
+        return
+
+    all_ok = publish(cfg, files, state)
+
+    # 6. שמירת מצב
+    state["snapshot"] = {"time": now.isoformat(timespec="minutes"),
+                         "rain": texts.models_snapshot(regions, cfg.get("model_focus_regions", []), now.date())}
+    if all_ok:
+        state["published"] = (published + [slot_time.isoformat(timespec="minutes")])[-60:]
+        state["last_success"] = now.isoformat(timespec="minutes")
+    state["last_attempt"] = now.isoformat(timespec="minutes")
+    save_state(state)
+    if not all_ok or errors:
+        sys.exit("העדכון עלה חלקית. ננסה שוב בהרצה הבאה. " + "; ".join(errors))
+    log("הכל עלה בהצלחה.")
+
+
+if __name__ == "__main__":
+    main()

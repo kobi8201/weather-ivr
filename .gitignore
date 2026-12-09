@@ -1,2 +1,4 @@
-__pycache__/
 output/*.mp3
+output/sample/
+output/*.tmp
+__pycache__/
