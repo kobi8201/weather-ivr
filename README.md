@@ -48,25 +48,15 @@
 - **בדיקת טקסט** לפני העלאה: אורך סביר, בלי ערכים חסרים ובלי מספרים משונים.
 - **כשמשהו נכשל**, GitHub שולח מייל לבעל החשבון.
 
-## מפעיל חיצוני (חובה לאמינות)
+## שעון פנימי (מה שמפעיל את העדכונים)
 
-התזמון המובנה של GitHub לא אמין: בפועל הוא מפעיל את הקו רק 1-2 פעמים ביום במקום כל חצי שעה, ועדכונים מתפספסים.
-לכן שירות חיצוני חינמי (cron-job.org) מפעיל את הקו כל חצי שעה. התזמון של GitHub נשאר כגיבוי.
-כל הפעלה בודקת לבד אם יש מה לפרסם, ולכן הפעלה כפולה לא מזיקה.
+התזמון המובנה של GitHub לא אמין: בפועל הוא הפעיל את הקו רק 1-2 פעמים ביום במקום כל חצי שעה, ועדכונים התפספסו.
+לכן `ticker.yml` מפעיל את הקו בעצמו: כל ריצה ממתינה כ-20 דקות בסביבה `ticker` (טיימר המתנה של GitHub, בלי לצרוך דקות),
+מפעילה את העדכון, ומפעילה את עצמה מחדש. כל הפעלה בודקת לבד אם יש מה לפרסם, ולכן הפעלה כפולה לא מזיקה.
 
-הגדרה חד-פעמית:
-1. GitHub → Settings → Developer settings → Fine-grained tokens → Generate new token.
-   Repository access: רק `weather-ivr`. Permissions: **Actions: Read and write**. תוקף: הארוך ביותר (או ללא תפוגה).
-2. ב-cron-job.org פותחים משימה (Create cronjob):
-   - URL: `https://api.github.com/repos/kobi8201/weather-ivr/actions/workflows/weather.yml/dispatches`
-   - Schedule: כל 30 דקות (Every 30 minutes), אזור זמן Asia/Jerusalem.
-   - Advanced: Request method `POST`. Headers:
-     `Authorization: Bearer <הטוקן>`, `Accept: application/vnd.github+json`, `Content-Type: application/json`.
-     Request body: `{"ref":"main"}`
-   - Notifications: לסמן התראה במייל אם ההפעלה נכשלת.
-3. בדיקה: "Test run" צריך להחזיר קוד 204, ובלשונית Actions מופיעה ריצה חדשה.
-
-אם הטוקן פג, cron-job.org שולח מייל, ומחליפים את הטוקן במשימה.
+- אם השרשרת נקטעת, ריצה מתוזמנת כל שעתיים מחדשת אותה. התזמון הישן של `weather.yml` נשאר כגיבוי נוסף.
+- טיימר ההמתנה עובד בחינם רק כי המאגר ציבורי. **אם המאגר יחזור להיות פרטי, השעון ייעצר.**
+- הסיסמה ומספר המערכת שמורים ב-Secrets ולא נחשפים. לא כותבים במאגר את מספר הקו.
 
 ## הגדרות (`config.json`)
 

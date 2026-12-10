@@ -1,0 +1,48 @@
+name: שעון פנימי (מפעיל את העדכון)
+
+# התזמון של GitHub לא אמין, ולכן הקו מפעיל את עצמו:
+# כל ריצה ממתינה כ-20 דקות בסביבה "ticker" (טיימר המתנה, לא צורך דקות),
+# מפעילה את העדכון ואז מפעילה את עצמה מחדש.
+# אם השרשרת נקטעת, הריצה המתוזמנת למטה מחדשת אותה. בזכות concurrency
+# אף פעם לא רצה יותר משרשרת אחת.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 */2 * * *"
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: ticker
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: ticker
+    steps:
+      - name: הפעלת העדכון
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          for i in 1 2 3 4 5; do
+            gh workflow run weather.yml -R "$REPO" --ref main && break
+            sleep 10
+          done
+
+      - name: הפעלת הטיק הבא
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          for i in 1 2 3 4 5; do
+            gh workflow run ticker.yml -R "$REPO" --ref main && exit 0
+            sleep 15
+          done
+          echo "לא הצלחתי להפעיל את הטיק הבא - הריצה המתוזמנת תחדש את השרשרת" && exit 1
