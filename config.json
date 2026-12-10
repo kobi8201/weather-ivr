@@ -35,7 +35,7 @@
       "months": [11, 12, 1, 2, 3]
     },
     "after_yomtov_minutes": 75,
-    "grace_hours": 4
+    "grace_hours": 10
   },
 
   "boost": {
