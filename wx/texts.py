@@ -7,6 +7,9 @@ from .data import at
 from .util import (DEG, KMH, MM, PERCENT, UNTIL, clock, day_label, day_name, heb_day, join_places, num,
                    trange, with_vav)
 
+LINE_NAME = "הַקַּו שֶׁל הַחַזַּאי אַקְלִימוֹס"
+SIGN_OFF = "הָיָה אִתָּכֶם הַחַזַּאי אַקְלִימוֹס. יוֹם טוֹב, וְהַמְשִׁיכוּ לְהִתְעַדְכֵּן."
+
 SKY = {0: "בָּהִיר", 1: "בָּהִיר", 2: "מְעֻנָּן חֶלְקִית", 3: "מְעֻנָּן", 45: "עֲרָפֶל", 48: "עֲרָפֶל"}
 
 
@@ -168,21 +171,21 @@ def city_windows(p, now):
         add("שַׁבָּת", "בַּבֹּקֶר", "בְּשַׁבָּת בַּבֹּקֶר", at(sat, 7), at(sat, 12))
         add("שַׁבָּת", "אַחַר הַצָּהֳרַיִם", "בְּשַׁבָּת אַחַר הַצָּהֳרַיִם", at(sat, 12), ss2)
         add("שַׁבָּת", "בְּמוֹצָאֵי שַׁבָּת", "בְּמוֹצָאֵי שַׁבָּת", ss2, ss2 + timedelta(hours=3))
-        return out, [today + timedelta(days=2)]
+        return out, [today + timedelta(days=k) for k in range(2, 8)]
 
     if now.hour < 12:
         add("הַיּוֹם", "בַּבֹּקֶר", "הַבֹּקֶר", at(today, 7), at(today, 10))
         add("הַיּוֹם", "בַּצָּהֳרַיִם", "בַּצָּהֳרַיִם", at(today, 12), at(today, 15))
         add("הַיּוֹם", "בָּעֶרֶב", "הָעֶרֶב", at(today, 17), at(today, 21))
         add("הַיּוֹם", "בַּלַּיְלָה", "הַלַּיְלָה", at(today, 21), at(tmr, 6))
-        return out, [tmr, today + timedelta(days=2)]
+        return out, [today + timedelta(days=k) for k in range(1, 7)]
 
     add("הָעֶרֶב וְהַלַּיְלָה", "הָעֶרֶב", "הָעֶרֶב", at(today, 17), at(today, 21))
     add("הָעֶרֶב וְהַלַּיְלָה", "הַלַּיְלָה", "הַלַּיְלָה", at(today, 21), at(tmr, 6))
     add("מָחָר", "בַּבֹּקֶר", "מָחָר בַּבֹּקֶר", at(tmr, 7), at(tmr, 10))
     add("מָחָר", "בַּצָּהֳרַיִם", "מָחָר בַּצָּהֳרַיִם", at(tmr, 12), at(tmr, 15))
     add("מָחָר", "בָּעֶרֶב", "מָחָר בָּעֶרֶב", at(tmr, 17), at(tmr, 21))
-    return out, [today + timedelta(days=2), today + timedelta(days=3)]
+    return out, [today + timedelta(days=k) for k in range(2, 8)]
 
 
 def bottom_line(wins, th):
@@ -207,7 +210,7 @@ def bottom_line(wins, th):
         s.append("קַר, כְּדַאי מְעִיל")
     elif highs and max(highs) >= 33:
         s.append("חַם מְאוֹד, כְּדַאי לִשְׁתּוֹת הַרְבֵּה")
-    return "בְּקִצּוּר: " + ". ".join(s) + "."
+    return "בְּקִצּוּר, לַיְּמָמָה הַקְּרוֹבָה: " + ". ".join(s) + "."
 
 
 def city_text(p, now, th):
@@ -219,7 +222,7 @@ def city_text(p, now, th):
             wins.append((wdef, w))
     if not wins:
         raise RuntimeError(f"אין נתונים שעתיים ל{p.name}")
-    L = [f"{p.name}. {update_header(now)}.", bottom_line(wins, th)]
+    L = [f"הַתַּחֲזִית {bet(p.name)} לַשָּׁבוּעַ הַקָּרוֹב. {update_header(now)}.", bottom_line(wins, th)]
     group, buf = None, []
     for (g, short, _, _, _), w in wins:
         if g != group:
@@ -233,10 +236,20 @@ def city_text(p, now, th):
         buf.append(f"{short}, {window_phrase(w, th)}.")
     if buf:
         L.append(" ".join(buf))
-    for d in later_days:
-        if p.idx(d) is not None:
-            lbl = f"מָחָר, {day_name(d)}" if d == now.date() + timedelta(days=1) else day_label(d)
-            L.append(f"{lbl}: {day_phrase(p, d, th)}.")
+    later = [d for d in later_days if p.idx(d) is not None]
+    if later:
+        L.append("וְעַכְשָׁו, הֶמְשֵׁךְ הַשָּׁבוּעַ, יוֹם אַחַר יוֹם.")
+    for d in later:
+        lbl = f"מָחָר, {day_name(d)}" if d == now.date() + timedelta(days=1) else day_label(d)
+        L.append(f"{lbl}: {day_phrase(p, d, th)}.")
+    if later:
+        wet = [d for d in later if rain_cat_day(p.day(d, "precipitation_sum"),
+                                                p.day(d, "precipitation_probability_max"), th) >= 2]
+        if wet:
+            L.append("לְסִכּוּם הַשָּׁבוּעַ: גֶּשֶׁם צָפוּי " + join_places([day_label(d) for d in wet]) + ".")
+        else:
+            L.append("לְסִכּוּם הַשָּׁבוּעַ: לֹא צָפוּי גֶּשֶׁם מַשְׁמָעוּתִי בַּיָּמִים הַקְּרוֹבִים.")
+    L.append("הַתַּחֲזִית לָעִיר מִתְעַדְכֶּנֶת בְּכָל יוֹם.")
     return "\n".join(L)
 
 
@@ -279,7 +292,7 @@ def day_levels(regions, d, th):
     return levels, skies
 
 
-def day_overview(regions, d, th):
+def day_overview(regions, d, th, temp_regions=None):
     levels, skies = day_levels(regions, d, th)
     if not levels:
         return None
@@ -291,7 +304,8 @@ def day_overview(regions, d, th):
             amounts.append(f"{r.short} {num(mm)}")
     if amounts:
         s += f" כַּמֻּיּוֹת צְפוּיוֹת, בְּ{MM}: " + ", ".join(amounts) + "."
-    temps = [f"{r.short} {num(r.day(d, 'temperature_2m_max'))}" for r in regions if r.idx(d) is not None]
+    trs = [r for r in regions if not temp_regions or r.short in temp_regions] or regions
+    temps = [f"{r.short} {num(r.day(d, 'temperature_2m_max'))}" for r in trs if r.idx(d) is not None]
     s += " טֶמְפֶּרָטוּרוֹת מְרַבִּיּוֹת: " + ", ".join(temps) + "."
     winds = [r.short for r in regions if r.day(d, "wind_gusts_10m_max") >= th["strong_gusts_kmh"]]
     if winds:
@@ -590,14 +604,18 @@ def models_snapshot(regions, focus, today):
     return snap
 
 
-def models_text(regions, now, th, model_names, focus, prev_snap):
+def models_text(regions, now, th, model_names, focus, prev_snap, embedded=False):
     today = now.date()
     if not regions[0].md:
+        if embedded:
+            return "חֲדַר הַמּוֹדֶלִים: נְתוּנֵי הַמּוֹדֶלִים אֵינָם זְמִינִים כָּרֶגַע, וְנָשׁוּב אֲלֵיהֶם בָּעִדְכּוּן הַבָּא."
         return ("חֲדַר הַמּוֹדֶלִים. נְתוּנֵי הַמּוֹדֶלִים אֵינָם זְמִינִים כָּרֶגַע. "
                 "נָשׁוּב לְכָאן בָּעִדְכּוּן הַבָּא. תּוֹדָה שֶׁהֶאֱזַנְתֶּם.")
     fr = [r for r in regions if r.name in focus] or regions
-    L = [f"חֲדַר הַמּוֹדֶלִים, לְחוֹבְבֵי מֶזֶג הָאֲוִיר. {update_header(now)}.",
-         f"הַיּוֹם נִבְחֲנוּ {len(model_names)} מוֹדֶלִים: " + join_places(model_names.values())
+    head = "וְעַכְשָׁו, חֲדַר הַמּוֹדֶלִים." if embedded else \
+        f"חֲדַר הַמּוֹדֶלִים, לְחוֹבְבֵי מֶזֶג הָאֲוִיר. {update_header(now)}."
+    L = [head,
+         f"נִבְחֲנוּ {len(model_names)} מוֹדֶלִים: " + join_places(model_names.values())
          + ", וְהָאַנְסַמְבְּלִים הָאֵירוֹפִּי וְהָאֲמֵרִיקָאִי."]
 
     start = 0 if now.hour < 12 else 1
@@ -695,18 +713,199 @@ def models_text(regions, now, th, model_names, focus, prev_snap):
                 totals.append(f"{r.short} {num(med)}")
     if totals:
         L.append(f"כַּמּוּת הַגֶּשֶׁם הַמִּצְטַבֶּרֶת לַשָּׁבוּעַ, לְפִי חֲצִיּוֹן הַמּוֹדֶלִים, בְּ{MM}: " + ", ".join(totals) + ".")
-    L.append("הַנְּתוּנִים מִשֵּׁרוּת אוֹפֶּן מֶטֶאוֹ, עַל בָּסִיס הַמּוֹדֶלִים שֶׁל הַשֵּׁרוּתִים הַמֶּטֶאוֹרוֹלוֹגִיִּים. "
-             "תּוֹדָה שֶׁהֶאֱזַנְתֶּם.")
+    if not embedded:
+        L.append("הַנְּתוּנִים מִשֵּׁרוּת אוֹפֶּן מֶטֶאוֹ, עַל בָּסִיס הַמּוֹדֶלִים שֶׁל הַשֵּׁרוּתִים הַמֶּטֶאוֹרוֹלוֹגִיִּים. "
+                 "תּוֹדָה שֶׁהֶאֱזַנְתֶּם.")
+    return "\n".join(L)
+
+
+# ---------------------------------------------------------------- שלוחה 1: התחזית המלאה, יום אחר יום
+def full_week_text(regions, cities, cfg, now, th, alerts):
+    """מרגע העדכון: מה צפוי עכשיו, מחר, וכן הלאה יום אחר יום למשך שבוע."""
+    today = now.date()
+    tmr = today + timedelta(days=1)
+    by_name = {c.name: c for c in cities}
+    wcs = cfg.get("week_cities", [])
+    temp_regions = cfg.get("week_temp_regions")
+    wd = heb_day(today)
+    motzash = wd == 6 or (wd == 0 and now.hour < 5)
+    friday_morning = wd == 5 and now.hour < 14
+
+    greet = "שָׁבוּעַ טוֹב! " if motzash else ""
+    L = [f"{greet}כָּאן הַחַזַּאי אַקְלִימוֹס, עִם הַתַּחֲזִית לְכָל הָאָרֶץ לַשָּׁבוּעַ הַקָּרוֹב. {update_header(now)}."]
+    if alerts:
+        L.append("שִׂימוּ לֵב. " + ". ".join(alerts) + ".")
+    _, rainy, _ = week_day_lines(regions, by_name, wcs, today, th, range(1, 8))
+    L.append("הַשָּׁבוּעַ בְּמִשְׁפָּט אֶחָד: " + week_headline(regions, by_name, wcs, today, rainy, th))
+
+    # מרגע העדכון
+    if now.hour < 12:
+        o = day_overview(regions, today, th)
+        if o:
+            L.append(f"הַיּוֹם, {day_name(today)}: {o}")
+        n = night_text(regions, max(now, at(today, 19)), th)
+        if n:
+            L.append(("בְּלֵיל שַׁבָּת: " if friday_morning else "בַּלַּיְלָה: ") + n)
+    else:
+        n = night_text(regions, now.replace(minute=0, second=0, microsecond=0), th)
+        if n:
+            L.append(("בְּהֶמְשֵׁךְ הַיּוֹם וּבַלַּיְלָה: " if now.hour < 16 else "הָעֶרֶב וְהַלַּיְלָה: ") + n)
+
+    # מחר - מפורט
+    o = day_overview(regions, tmr, th)
+    if o:
+        L.append(f"{'בְּשַׁבָּת' if heb_day(tmr) == 6 else 'מָחָר, ' + day_name(tmr)}: {o}")
+
+    # ושאר השבוע, יום אחר יום
+    last = 6 if now.hour < 12 else 7
+    rest, unsure = [], []
+    for k in range(2, last + 1):
+        d = today + timedelta(days=k)
+        o = day_overview(regions, d, th, temp_regions)
+        if not o:
+            continue
+        if k >= 3 and _uncertain(regions, d):
+            unsure.append(d)
+        rest.append(f"{day_label(d)}: {o}")
+    if rest:
+        L.append("וְעַכְשָׁו, הֶמְשֵׁךְ הַשָּׁבוּעַ, יוֹם אַחַר יוֹם.")
+        L.extend(rest)
+    if unsure:
+        L.append("שִׂימוּ לֵב: הַתַּחֲזִית " + join_places([day_label(d) for d in unsure])
+                 + " עֲדַיִן לֹא יַצִּיבָה, וְהַמּוֹדֶלִים חֲלוּקִים. נְעַדְכֵּן כָּאן מִדֵּי יוֹם.")
+
+    if (wd == 4 and now.hour >= 12) or friday_morning:
+        sh = shabbat_section(by_name, cfg.get("shabbat_cities", []), today, th)
+        if sh:
+            L.append("וּלְסִיּוּם, " + sh)
+    sig = interesting_signals(regions, today, th)
+    if sig:
+        L.append("מָה מְעַנְיֵן הַשָּׁבוּעַ. " + " ".join(sig[:3]))
+    L.append("לַתַּחֲזִית לַשָּׁבוּעַ בָּעִיר שֶׁלָּכֶם, הַקִּישׁוּ 2. "
+             "לְעִדְכּוּנִים שׁוֹטְפִים בְּכָל שָׁעָה וּלְחֶדֶר הַמּוֹדֶלִים, הַקִּישׁוּ 3.")
+    L.append(SIGN_OFF)
+    return "\n".join(L)
+
+
+# ---------------------------------------------------------------- שלוחה 3: עדכון שוטף כל שעה
+def now_sky(cur):
+    code = int(cur.get("weather_code") or 0)
+    mm = cur.get("precipitation") or 0
+    if code in (65, 82) or mm >= 4:
+        return "גֶּשֶׁם חָזָק"
+    if code in (63, 81) or mm >= 1:
+        return "גֶּשֶׁם"
+    if 61 <= code <= 67 or code == 80 or mm > 0:
+        return "גֶּשֶׁם קַל"
+    return sky_text(code)
+
+
+def _rain_hours(r, start, end):
+    """שעות עם גשם ממשי בחלון: [(שעה, מ"מ, הסתברות)]"""
+    out = []
+    for i, t in enumerate(r.htimes):
+        if start <= t < end:
+            mm = r.h["precipitation"][i] or 0
+            pr = r.h["precipitation_probability"][i] or 0
+            if mm >= 0.3 and pr >= 40:
+                out.append((t, mm, pr))
+    return out
+
+
+def live_text(regions, now, th, model_names, focus, prev_snap, alerts, prev_pressure=None):
+    """עדכון שוטף לחובבי מזג האוויר: המצב עכשיו, השעות הקרובות, פרמטרים מתקדמים והמודלים."""
+    L = [f"עִדְכּוּן שׁוֹטֵף, {clock(now)}. כָּאן הַחַזַּאי אַקְלִימוֹס, "
+         "עִם הַמַּצָּב עַכְשָׁו, הַשָּׁעוֹת הַקְּרוֹבוֹת, וְחֶדֶר הַמּוֹדֶלִים."]
+    if alerts:
+        L.append("שִׂימוּ לֵב. " + ". ".join(alerts) + ".")
+
+    # המצב עכשיו
+    cur = [(r, r.cur) for r in regions if r.cur.get("temperature_2m") is not None]
+    if cur:
+        parts = [f"{r.short} {num(c['temperature_2m'])}, {now_sky(c)}" for r, c in cur]
+        L.append("הַמַּצָּב עַכְשָׁו, בְּ" + DEG + ". " + ". ".join(parts) + ".")
+        hot = max(cur, key=lambda x: x[1]["temperature_2m"])
+        cold = min(cur, key=lambda x: x[1]["apparent_temperature"] or x[1]["temperature_2m"])
+        extra = [f"הֲכִי חַם כָּרֶגַע {hot[0].short}, וְהֲכִי קַר מַרְגִּישׁ {cold[0].short}, "
+                 f"שָׁם הַטֶּמְפֶּרָטוּרָה הַמּוּרְגֶּשֶׁת {num(cold[1]['apparent_temperature'])} {DEG}"]
+        gusty = [(r, c["wind_gusts_10m"]) for r, c in cur if (c.get("wind_gusts_10m") or 0) >= 40]
+        if gusty:
+            r, g = max(gusty, key=lambda x: x[1])
+            extra.append(f"הָרוּחַ הַחֲזָקָה בְּיוֹתֵר {r.short}, עִם מַשָּׁבִים שֶׁל {num(g)} {KMH}")
+        humid = [c.get("relative_humidity_2m") for _, c in cur if c.get("relative_humidity_2m") is not None]
+        if humid:
+            extra.append(f"הַלַּחוּת הַיַּחֲסִית נָעָה בֵּין {num(min(humid))} לְ{num(max(humid))} {PERCENT}")
+        L.append(". ".join(extra) + ".")
+        ref = next((c for r, c in cur if "גּוּשׁ" in r.short), cur[0][1])
+        p = ref.get("pressure_msl")
+        if p:
+            s = f"הַלַּחַץ הַבָּרוֹמֶטְרִי בְּגוּשׁ דָּן {num(p)} הֶקְטוֹפַּסְקָל"
+            if prev_pressure is not None and abs(p - prev_pressure) >= 1:
+                s += ", בִּירִידָה" if p < prev_pressure else ", בַּעֲלִיָּה"
+            L.append(s + ".")
+
+    # השעות הקרובות
+    start = now.replace(minute=0, second=0, microsecond=0)
+    end = start + timedelta(hours=6)
+    wet = []
+    for r in regions:
+        hrs = _rain_hours(r, start, end)
+        if hrs:
+            wet.append((r, hrs[0][0], sum(h[1] for h in hrs)))
+    if wet:
+        parts = []
+        for r, first, mm in wet:
+            when = "כְּבָר עַכְשָׁו" if first <= start else f"הַחֵל {clock(first)} בְּעֵרֶךְ"
+            parts.append(f"{r.short} {when}, עַד כְּ{num(max(mm, 1))} {MM}")
+        L.append("בְּשֵׁשׁ הַשָּׁעוֹת הַקְּרוֹבוֹת צָפוּי גֶּשֶׁם: " + ". ".join(parts) + ".")
+    else:
+        L.append("בְּשֵׁשׁ הַשָּׁעוֹת הַקְּרוֹבוֹת לֹא צָפוּי גֶּשֶׁם מַשְׁמָעוּתִי בְּאַף אֵזוֹר.")
+    trend = []
+    for r in regions:
+        w_now, w_late = r.window(start, start + timedelta(hours=1)), r.window(end - timedelta(hours=1), end)
+        if w_now and w_late and abs(w_late["tmax"] - w_now["tmax"]) >= 4:
+            trend.append((r, w_now["tmax"], w_late["tmax"]))
+    if trend:
+        r, a, b = max(trend, key=lambda x: abs(x[2] - x[1]))
+        verb = "תֵּרֵד" if b < a else "תַּעֲלֶה"
+        L.append(f"הַשִּׁנּוּי הַבּוֹלֵט בַּטֶּמְפֶּרָטוּרָה {r.short}: הִיא {verb} מִ{num(a)} לְ{num(b)} {DEG} בְּשֵׁשׁ הַשָּׁעוֹת הַקְּרוֹבוֹת.")
+
+    # פרמטרים לחובבים: אנרגיה לסופות וגובה הקיפאון, ביממה הקרובה
+    day_end = start + timedelta(hours=36)
+    adv = []
+    caps = [(r, r.window(start, day_end)) for r in regions]
+    caps = [(r, w) for r, w in caps if w]
+    if caps:
+        r, w = max(caps, key=lambda x: x[1]["cape"])
+        cape = w["cape"]
+        if cape >= 300:
+            level = "גְּבוֹהָה" if cape >= 1000 else "מְתוּנָה"
+            val = "יוֹתֵר מֵאַלְפַּיִם" if cape > 2000 else num(round(cape / 50) * 50)
+            adv.append(f"עֶרֶךְ הַקֵּייפּ, הָאֶנֶרְגִּיָּה הַזְּמִינָה לְסוּפוֹת רְעָמִים, מַגִּיעַ {r.short} לְ{val}. "
+                       f"זוֹ אִי יַצִּיבוּת {level}")
+        else:
+            adv.append("הָאַטְמוֹסְפֵרָה יַצִּיבָה יַחֲסִית, וְאֵין אֶנֶרְגִּיָּה מַשְׁמָעוּתִית לְסוּפוֹת רְעָמִים")
+        r, w = min(caps, key=lambda x: x[1]["freeze"])
+        if w["freeze"] < 2000:
+            adv.append(f"רוּם הַקִּפָּאוֹן יֵרֵד {r.short} עַד כְּ{num(round(w['freeze'] / 100) * 100)} מֶטֶר"
+                       + (". בְּגֹבַהּ כָּזֶה יֵשׁ לָשִׂים לֵב לְאֶפְשָׁרוּת שֶׁל שֶׁלֶג בָּהָרִים" if w["freeze"] < 1000 else ""))
+    if adv:
+        L.append("לְחוֹבְבֵי מֶזֶג הָאֲוִיר, בַּיְּמָמָה וָחֵצִי הַקְּרוֹבוֹת: " + ". ".join(adv) + ".")
+
+    L.append(models_text(regions, now, th, model_names, focus, prev_snap, embedded=True))
+    L.append("הָעִדְכּוּן הַשּׁוֹטֵף הַבָּא יַעֲלֶה בְּעוֹד כְּשָׁעָה. " + SIGN_OFF)
     return "\n".join(L)
 
 
 # ---------------------------------------------------------------- תפריטים (הודעות קבועות)
 def menu_texts(cfg):
-    root = ("שָׁלוֹם וּבְרוּכִים הַבָּאִים לְקַו מֶזֶג הָאֲוִיר. "
-            "לַתַּחֲזִית הַכְּלָלִית, הַקִּישׁוּ 1, אוֹ פָּשׁוּט הַמְתִּינוּ. "
-            "לַתַּחֲזִית לָעִיר שֶׁלָּכֶם, הַקִּישׁוּ 2. "
-            "לַשָּׁבוּעַ הַקָּרוֹב וְלַשַּׁבָּת, הַקִּישׁוּ 3. "
-            "וּלְחוֹבְבֵי מֶזֶג הָאֲוִיר, הַקִּישׁוּ 4.")
+    sub = cfg["yemot"].get("subscribe", "").strip("/")
+    root = ("שָׁלוֹם, וּבְרוּכִים הַבָּאִים לַקַּו שֶׁל הַחַזַּאי אַקְלִימוֹס. "
+            "לַתַּחֲזִית הַמְּלֵאָה לְכָל הָאָרֶץ, מֵעַכְשָׁו וְיוֹם אַחַר יוֹם לְשָׁבוּעַ שָׁלֵם, הַקִּישׁוּ 1, אוֹ פָּשׁוּט הַמְתִּינוּ. "
+            "לַתַּחֲזִית לַשָּׁבוּעַ בָּעִיר שֶׁלָּכֶם, הַקִּישׁוּ 2. "
+            "לְעִדְכּוּנִים שׁוֹטְפִים בְּכָל שָׁעָה, חֶדֶר הַמּוֹדֶלִים, וְכָל מָה שֶׁחוֹבְבֵי מֶזֶג הָאֲוִיר אוֹהֲבִים, הַקִּישׁוּ 3.")
+    if sub.isdigit():
+        root += f" לְהַרְשָׁמָה לִרְשִׁימַת הַתְּפוּצָה שֶׁל הַקַּו, הַקִּישׁוּ {sub}. לְהַסָּרָה מֵהָרְשִׁימָה, הַקִּישׁוּ 9."
     out = {"": root}
     regions_menu = "בַּחֲרוּ אֵזוֹר. " + " ".join(
         f"{m['name']}, הַקִּישׁוּ {m['key']}." for m in cfg["city_menus"])

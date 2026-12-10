@@ -26,6 +26,7 @@ from datetime import datetime, timedelta, timezone
 
 from wx import texts
 from wx.numbers import spell_numbers
+from wx.spelling import full_spelling
 from wx.data import build_points, fetch_ensemble, fetch_models, fetch_points, fetch_yomtov_dates
 from wx.schedule import HolyCalendar, due_slot
 from wx.util import heb_day, log, warn
@@ -60,7 +61,7 @@ def israel_now(offset_seconds):
 
 
 # ---------------------------------------------------------------- קול
-def make_audio_files(items, voice, rate):
+def make_audio_files(items, voice, rate, pitch="+0Hz"):
     """items: [(key, text, mp3_path)]. מחזיר את קבוצת המפתחות שהצליחו."""
     try:
         import edge_tts
@@ -75,7 +76,7 @@ def make_audio_files(items, voice, rate):
         async with sem:
             for k in range(3):
                 try:
-                    await asyncio.wait_for(edge_tts.Communicate(text, voice, rate=rate).save(path), timeout=120)
+                    await asyncio.wait_for(edge_tts.Communicate(text, voice, rate=rate, pitch=pitch).save(path), timeout=120)
                     if os.path.getsize(path) > 2000:
                         ok.add(key)
                         return
@@ -116,7 +117,18 @@ def validate_spoken(key, text):
 
 
 # ---------------------------------------------------------------- הפקה
-def produce(cfg, now, regions, cities, alerts, state):
+def live_text(cfg, now, regions, alerts, state):
+    pr = state.get("pressure") or {}
+    prev = None
+    if pr.get("time"):
+        age = now - datetime.fromisoformat(pr["time"])
+        if timedelta(minutes=40) <= age <= timedelta(hours=6):
+            prev = pr.get("value")
+    return texts.live_text(regions, now, cfg["thresholds"], cfg["models"], cfg.get("model_focus_regions", []),
+                           state.get("snapshot"), alerts, prev)
+
+
+def produce(cfg, now, regions, cities, alerts, state, only_live=False):
     """מחזיר {נתיב_שלוחה: טקסט}. פינה שנכשלה בהפקה - משמיטים (הקובץ הקודם נשאר בקו)."""
     th, y = cfg["thresholds"], cfg["yemot"]
     out, errors = {}, []
@@ -125,23 +137,20 @@ def produce(cfg, now, regions, cities, alerts, state):
         try:
             t = fn()
             validate(key, t)
-            spoken = spell_numbers(t)
+            spoken = full_spelling(spell_numbers(t))
             validate_spoken(key, spoken)
             out[key] = spoken
         except Exception as e:  # noqa: BLE001
             errors.append(f"{key}: {e}")
             warn("הפקה נכשלה:", key, e)
 
-    safe(y["national"], lambda: texts.national_text(regions, now, th, alerts))
-    is_motzash = heb_day(now.date()) == 6 or (heb_day(now.date()) == 0 and now.hour < 5)
-    if is_motzash:
-        safe(y["week"], lambda: texts.motzash_text(regions, cities, cfg, now, th))
-    else:
-        safe(y["week"], lambda: texts.week_text(regions, cities, cfg, now, th))
-    safe(y["models"], lambda: texts.models_text(regions, now, th, cfg["models"],
-                                                cfg.get("model_focus_regions", []), state.get("snapshot")))
-    for c in cities:
-        safe(c.cfg["path"], lambda c=c: texts.city_text(c, now, th))
+    if not only_live:
+        safe(y["national"], lambda: texts.full_week_text(regions, cities, cfg, now, th, alerts))
+    if not only_live:
+        for c in cities:
+            safe(c.cfg["path"], lambda c=c: texts.city_text(c, now, th))
+    if y.get("live"):
+        safe(y["live"], lambda: live_text(cfg, now, regions, alerts, state))
     return out, errors
 
 
@@ -152,7 +161,8 @@ def publish(cfg, files, state, dry_audio_dir=None):
     items = []
     for i, (path, text) in enumerate(files.items()):
         items.append((path, text, os.path.join(tmp, f"f{i:03d}.mp3")))
-    ok_audio = make_audio_files(items, v.get("name", "he-IL-AvriNeural"), v.get("rate", "-5%"))
+    ok_audio = make_audio_files(items, v.get("name", "he-IL-AvriNeural"), v.get("rate", "-5%"),
+                                v.get("pitch", "+0Hz"))
     log(f"קול: {len(ok_audio)} מתוך {len(items)} קבצים הצליחו")
     if dry_audio_dir:
         return True
@@ -187,7 +197,7 @@ def publish(cfg, files, state, dry_audio_dir=None):
 
 
 def setup_menus(cfg, dry):
-    msgs = {k: spell_numbers(v) for k, v in texts.menu_texts(cfg).items()}
+    msgs = {k: full_spelling(spell_numbers(v)) for k, v in texts.menu_texts(cfg).items()}
     for k, v in msgs.items():
         validate_spoken(k or "ראשי", v)
     log("הודעות תפריט:")
@@ -198,7 +208,7 @@ def setup_menus(cfg, dry):
     v = cfg.get("voice", {})
     tmp = tempfile.mkdtemp(prefix="wxm")
     items = [(k, t, os.path.join(tmp, f"m{i}.mp3")) for i, (k, t) in enumerate(msgs.items())]
-    ok = make_audio_files(items, v.get("name", "he-IL-AvriNeural"), v.get("rate", "-5%"))
+    ok = make_audio_files(items, v.get("name", "he-IL-AvriNeural"), v.get("rate", "-5%"), v.get("pitch", "+0Hz"))
     ym = Yemot(os.environ["YEMOT_NUMBER"], os.environ["YEMOT_PASSWORD"])
     ym.check_login()
     base = cfg["yemot"]["base"].rstrip("/")
@@ -221,6 +231,7 @@ def main():
     ap.add_argument("--audio", action="store_true")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--setup", action="store_true")
+    ap.add_argument("--live", action="store_true", help="רק העדכון השוטף של שלוחה 3")
     ap.add_argument("--now", help="לבדיקות: זמן מדומה, למשל 2026-12-11T06:40")
     args = ap.parse_args()
 
@@ -267,13 +278,21 @@ def main():
         if not args.dry_run:
             return
     slot = due_slot(now, cfg, cal, published, boost_active, last_dt)
-    if args.force or args.dry_run:
+    if args.force or (args.dry_run and not args.live):
         slot = slot or (now.replace(second=0, microsecond=0), "manual")
-    if not slot:
+    live_key = live_due(now, cfg, state, cal)
+    if args.live:
+        slot, live_key = None, now.strftime("%Y-%m-%dT%H")
+    if not slot and not live_key:
         log(f"{now:%Y-%m-%d %H:%M} - אין עדכון שמחכה. יוצא.")
         return
-    slot_time, slot_kind = slot
-    log(f"{now:%Y-%m-%d %H:%M} - מפרסם משבצת {slot_time:%Y-%m-%d %H:%M} ({slot_kind}), התראות: {len(alerts)}")
+    only_live = not slot
+    if slot:
+        slot_time, slot_kind = slot
+        log(f"{now:%Y-%m-%d %H:%M} - מפרסם משבצת {slot_time:%Y-%m-%d %H:%M} ({slot_kind}), התראות: {len(alerts)}")
+    else:
+        slot_kind = "live"
+        log(f"{now:%Y-%m-%d %H:%M} - עדכון שוטף שעתי (שלוחה {cfg['yemot']['live']}), התראות: {len(alerts)}")
 
     # 4. מודלים ואנסמבלים (לא חובה)
     models = fetch_models(reg_cfgs, list(cfg["models"]))
@@ -283,26 +302,28 @@ def main():
     alerts = texts.detect_alerts(regions, now.date(), cfg["thresholds"])
 
     # 5. הפקה
-    files, errors = produce(cfg, now, regions, cities, alerts, state)
-    if cfg["yemot"]["national"] not in files:
-        sys.exit("העדכון הארצי נכשל בהפקה - לא מפרסמים כלום, העדכון הקודם נשאר בקו. " + "; ".join(errors))
+    files, errors = produce(cfg, now, regions, cities, alerts, state, only_live=only_live)
+    must = cfg["yemot"]["live"] if only_live else cfg["yemot"]["national"]
+    if must not in files:
+        sys.exit("ההפקה נכשלה - לא מפרסמים כלום, העדכון הקודם נשאר בקו. " + "; ".join(errors))
 
     os.makedirs(OUT, exist_ok=True)
-    with open(os.path.join(OUT, "last_update.txt"), "w", encoding="utf-8") as f:
+    report = "last_live.txt" if only_live else "last_update.txt"
+    with open(os.path.join(OUT, report), "w", encoding="utf-8") as f:
         f.write(f"עדכון {now:%Y-%m-%d %H:%M} (משבצת {slot_kind})\n\n")
         for path, text in files.items():
             f.write(f"===== {path} =====\n{text}\n\n")
 
     if args.dry_run:
-        for path in [cfg["yemot"]["national"], cfg["yemot"]["week"], cfg["yemot"]["models"]] + \
-                [c["path"] for c in city_cfgs[:2]]:
+        show = [cfg["yemot"]["national"], cfg["yemot"]["live"]] + [c["path"] for c in city_cfgs[:2]]
+        for path in show:
             if path in files:
                 log(f"\n===== {path} =====\n{files[path]}")
         log(f"\nסה\"כ {len(files)} קבצים. שגיאות הפקה: {errors or 'אין'}")
         if args.audio:
             d = os.path.join(OUT, "sample")
             os.makedirs(d, exist_ok=True)
-            sample = {k: files[k] for k in list(files)[:4]}
+            sample = {k: files[k] for k in show if k in files}
             publish(cfg, sample, state, dry_audio_dir=d)
             log("קבצי קול לדוגמה:", d)
         log("(dry-run: לא הועלה כלום)")
@@ -315,16 +336,36 @@ def main():
     all_ok = publish(cfg, files, state)
 
     # 6. שמירת מצב
-    state["snapshot"] = {"time": now.isoformat(timespec="minutes"),
-                         "rain": texts.models_snapshot(regions, cfg.get("model_focus_regions", []), now.date())}
-    if all_ok:
-        state["published"] = (published + [slot_time.isoformat(timespec="minutes")])[-60:]
-        state["last_success"] = now.isoformat(timespec="minutes")
+    p = next((r.cur.get("pressure_msl") for r in regions if "גּוּשׁ" in r.short and r.cur), None)
+    if p:
+        state["pressure"] = {"time": now.isoformat(timespec="minutes"), "value": p}
+    if cfg["yemot"]["live"] in files and (all_ok or only_live):
+        state["live_published"] = (state.get("live_published", []) + [now.strftime("%Y-%m-%dT%H")])[-48:]
+    if not only_live:
+        state["snapshot"] = {"time": now.isoformat(timespec="minutes"),
+                             "rain": texts.models_snapshot(regions, cfg.get("model_focus_regions", []), now.date())}
+        if all_ok:
+            state["published"] = (published + [slot_time.isoformat(timespec="minutes")])[-60:]
+            state["last_success"] = now.isoformat(timespec="minutes")
     state["last_attempt"] = now.isoformat(timespec="minutes")
     save_state(state)
     if not all_ok or errors:
         sys.exit("העדכון עלה חלקית. ננסה שוב בהרצה הבאה. " + "; ".join(errors))
     log("הכל עלה בהצלחה.")
+
+
+def live_due(now, cfg, state, cal):
+    """עדכון שוטף שעתי לשלוחה 3: פעם בשעה, בשעות הפעילות, לא בשבת ובחג."""
+    lv = cfg.get("live", {})
+    if not lv.get("enabled") or not cfg["yemot"].get("live") or cal.blocked(now):
+        return None
+    hm = now.strftime("%H:%M")
+    if not (lv.get("from", "06:00") <= hm <= lv.get("to", "23:30")):
+        return None
+    key = now.strftime("%Y-%m-%dT%H")
+    if key in state.get("live_published", []):
+        return None
+    return key
 
 
 if __name__ == "__main__":

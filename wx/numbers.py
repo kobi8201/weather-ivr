@@ -19,7 +19,7 @@ HUNDREDS = ["", "מֵאָה", "מָאתַיִם", "שְׁלוֹשׁ מֵאוֹת
             "שְׁבַע מֵאוֹת", "שְׁמוֹנֶה מֵאוֹת", "תְּשַׁע מֵאוֹת"]
 
 FEM_UNITS = ("מַעֲלוֹת", "מַעֲלָה", "דַּקּוֹת", "דַּקָּה")
-MASC_UNITS = ("מִילִימֶטֶר", "אָחוּז", "קִילוֹמֶטֶר")
+MASC_UNITS = ("מִילִימֶטֶר", "אָחוּז", "קִילוֹמֶטֶר", "מֶטֶר", "הֶקְטוֹפַּסְקָל", "מוֹדֶלִים", "תַּרְחִישִׁים", "יָמִים")
 NIKUD = "֑-ׇ"
 
 
@@ -50,6 +50,15 @@ def words(n, fem=True):
         if rest < 20 or rest % 10 == 0:
             return HUNDREDS[h] + " " + _vav(r)
         return HUNDREDS[h] + " " + r
+    if n < 3000:
+        t, rest = divmod(n, 1000)
+        base = "אֶלֶף" if t == 1 else "אַלְפַּיִם"
+        if rest == 0:
+            return base
+        r = words(rest, fem)
+        if rest % 100 == 0 or (rest < 100 and (rest < 20 or rest % 10 == 0)):
+            return base + " " + _vav(r)
+        return base + " " + r
     return str(n)
 
 
@@ -88,6 +97,9 @@ def _attach(prefix, w):
     if not prefix:
         return w
     letter = prefix[0]
+    if w[0] in "בגדכפת" and "ּ" in w[1:3]:  # אחרי אות שימוש הדגש הקל נופל: לְתִשְׁעָה, וּשְׁתַּיִם
+        k = w.index("ּ", 1)
+        w = w[:k] + w[k + 1:]
     second = w[1] if len(w) > 1 else ""
     if letter == "מ":
         return "מִ" + w if second not in "ֱֲ" else "מֵ" + w

@@ -62,7 +62,7 @@ jobs:
         run: |
           git config user.name "weather-bot"
           git config user.email "weather-bot@users.noreply.github.com"
-          git add output/state.json output/last_update.txt 2>/dev/null || true
+          git add output/state.json output/last_update.txt output/last_live.txt 2>/dev/null || true
           if git diff --cached --quiet; then exit 0; fi
           git commit -m "עדכון מזג אוויר $(TZ=Asia/Jerusalem date '+%Y-%m-%d %H:%M')"
           for i in 1 2 3; do

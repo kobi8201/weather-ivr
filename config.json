@@ -4,16 +4,18 @@
   "yemot": {
     "_comment": "מספר המערכת והסיסמה לא נכתבים כאן - הם שמורים כסודות בגיטהאב (YEMOT_NUMBER, YEMOT_PASSWORD)",
     "base": "ivr2:",
+    "_paths": "national = שלוחה 1 (התחזית המלאה יום אחר יום), cities_root = שלוחה 2 (ערים), live = שלוחה 3 (עדכון שוטף כל שעה + מודלים), subscribe = שלוחת ההרשמה לרשימת התפוצה",
     "national": "/10",
-    "week": "/3",
-    "models": "/4",
-    "cities_root": "/2"
+    "cities_root": "/2",
+    "live": "/3",
+    "subscribe": "/4"
   },
 
   "voice": {
-    "_comment": "he-IL-AvriNeural = קול גבר, he-IL-HilaNeural = קול אישה. rate = מהירות, למשל -10% לאט יותר",
+    "_comment": "he-IL-AvriNeural = קול גבר, he-IL-HilaNeural = קול אישה. rate = מהירות, למשל -10% לאט יותר. pitch = גובה הקול, למשל -3Hz נמוך ורגוע יותר",
     "name": "he-IL-AvriNeural",
-    "rate": "-5%"
+    "rate": "-8%",
+    "pitch": "-3Hz"
   },
 
   "schedule": {
@@ -36,6 +38,13 @@
     },
     "after_yomtov_minutes": 75,
     "grace_hours": 10
+  },
+
+  "live": {
+    "_comment": "עדכון שוטף לשלוחה 3: פעם בשעה בין השעות האלה. לא בשבת ובחג.",
+    "enabled": true,
+    "from": "06:00",
+    "to": "23:30"
   },
 
   "boost": {
@@ -121,6 +130,7 @@
 
   "shabbat_cities": ["יְרוּשָׁלַיִם", "בְּנֵי בְּרַק", "אַשְׁדּוֹד", "רְכָסִים"],
   "week_cities": ["יְרוּשָׁלַיִם", "בְּנֵי בְּרַק"],
+  "week_temp_regions": ["בַּצָּפוֹן", "בְּגוּשׁ דָּן", "בִּירוּשָׁלַיִם", "בַּנֶּגֶב"],
 
   "models": {
     "ecmwf_ifs025": "הָאֵירוֹפִּי",

@@ -11,7 +11,9 @@ ENSEMBLE = "https://ensemble-api.open-meteo.com/v1/ensemble"
 DAILY = ("weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_min,apparent_temperature_max,"
          "precipitation_sum,precipitation_probability_max,wind_gusts_10m_max,uv_index_max,snowfall_sum,sunset")
 HOURLY = ("temperature_2m,apparent_temperature,precipitation,precipitation_probability,"
-          "wind_gusts_10m,weather_code")
+          "wind_gusts_10m,weather_code,cape,freezing_level_height,relative_humidity_2m")
+CURRENT = ("temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,"
+           "wind_speed_10m,wind_gusts_10m,pressure_msl")
 
 
 def _as_list(x):
@@ -29,7 +31,8 @@ def _coords(points):
 def fetch_points(points, days=9):
     """תחזית מלאה (שעתית + יומית) לרשימת נקודות, בקריאה אחת."""
     data = _as_list(http_get_json(FORECAST, {**_coords(points), "forecast_days": days,
-                                            "daily": DAILY, "hourly": HOURLY}))
+                                            "daily": DAILY, "hourly": HOURLY,
+                                            "current": CURRENT}))
     if len(data) != len(points):
         raise RuntimeError(f"התקבלו {len(data)} תחזיות במקום {len(points)}")
     return data
@@ -111,6 +114,7 @@ class Point:
         self.model_names = model_names or {}
         self.ens = ens or {}
         self.offset = fc.get("utc_offset_seconds", 7200)
+        self.cur = fc.get("current") or {}
 
     # --- יומי
     def idx(self, d):
@@ -179,6 +183,8 @@ class Point:
             "code": max(set(codes), key=codes.count),
             "storm": sum(c >= 95 for c in codes) >= 1,
             "snow": any(c in (71, 73, 75, 77, 85, 86) for c in codes),
+            "cape": max(col("cape")) if "cape" in h else 0.0,
+            "freeze": min(col("freezing_level_height", 9999.0)) if "freezing_level_height" in h else 9999.0,
             "hours": len(idx),
         }
 
