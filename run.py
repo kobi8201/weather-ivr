@@ -27,6 +27,7 @@ from datetime import datetime, timedelta, timezone
 from wx import texts
 from wx.numbers import spell_numbers
 from wx.spelling import full_spelling
+from wx.pronounce import pronounce
 from wx.data import build_points, fetch_ensemble, fetch_models, fetch_points, fetch_yomtov_dates
 from wx.schedule import HolyCalendar, due_slot
 from wx.util import heb_day, log, warn
@@ -139,7 +140,7 @@ def produce(cfg, now, regions, cities, alerts, state, only_live=False):
             validate(key, t)
             spoken = full_spelling(spell_numbers(t))
             validate_spoken(key, spoken)
-            out[key] = spoken
+            out[key] = pronounce(spoken)
         except Exception as e:  # noqa: BLE001
             errors.append(f"{key}: {e}")
             warn("הפקה נכשלה:", key, e)
@@ -200,6 +201,7 @@ def setup_menus(cfg, dry):
     msgs = {k: full_spelling(spell_numbers(v)) for k, v in texts.menu_texts(cfg).items()}
     for k, v in msgs.items():
         validate_spoken(k or "ראשי", v)
+    msgs = {k: pronounce(v) for k, v in msgs.items()}
     log("הודעות תפריט:")
     for k, t in msgs.items():
         log(f"  [{k or 'ראשי'}] {t}")
