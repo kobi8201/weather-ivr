@@ -23,8 +23,17 @@ MASC_UNITS = ("מִילִימֶטֶר", "אָחוּז", "קִילוֹמֶטֶר"
 NIKUD = "֑-ׇ"
 
 
+def _soften(w):
+    """אחרי אות שימוש הדגש הקל נופל: וְתִשְׁעָה (ולא וְתִּשְׁעָה), לְתֵשַׁע"""
+    if w and w[0] in "בגדכפת" and "ּ" in w[1:3]:
+        k = w.index("ּ", 1)
+        return w[:k] + w[k + 1:]
+    return w
+
+
 def _vav(word):
     """ו' החיבור: וְאַחַת, וּשְׁתַּיִם, וַחֲמִשָּׁה"""
+    word = _soften(word)
     if len(word) > 1 and word[1] == "ְ":
         return "וּ" + word
     if len(word) > 1 and word[1] == "ֲ":
@@ -97,9 +106,8 @@ def _attach(prefix, w):
     if not prefix:
         return w
     letter = prefix[0]
-    if w[0] in "בגדכפת" and "ּ" in w[1:3]:  # אחרי אות שימוש הדגש הקל נופל: לְתִשְׁעָה, וּשְׁתַּיִם
-        k = w.index("ּ", 1)
-        w = w[:k] + w[k + 1:]
+    if letter != "מ":  # אחרי מִ הדגש נשאר: מִתֵּשַׁע. אחרי וְ לְ בְּ הוא נופל: לְתִשְׁעָה
+        w = _soften(w)
     second = w[1] if len(w) > 1 else ""
     if letter == "מ":
         return "מִ" + w if second not in "ֱֲ" else "מֵ" + w

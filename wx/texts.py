@@ -303,7 +303,7 @@ def day_overview(regions, d, th, temp_regions=None):
             mm, _ = region_rain(r, d)
             amounts.append(f"{r.short} {num(mm)}")
     if amounts:
-        s += f" כַּמֻּיּוֹת צְפוּיוֹת, בְּ{MM}: " + ", ".join(amounts) + "."
+        s += f" כַּמֻּיוֹת צְפוּיוֹת, בְּ{MM}: " + ", ".join(amounts) + "."
     trs = [r for r in regions if not temp_regions or r.short in temp_regions] or regions
     temps = [f"{r.short} {num(r.day(d, 'temperature_2m_max'))}" for r in trs if r.idx(d) is not None]
     s += " טֶמְפֶּרָטוּרוֹת מְרַבִּיּוֹת: " + ", ".join(temps) + "."
