@@ -12,6 +12,9 @@
   },
 
   "voice": {
+    "engine": "phonikud",
+    "pk_voice": "michael",
+    "_engine_comment": "engine: phonikud = הטעמה מדויקת (ראשי), edge = הקול של מיקרוסופט. pk_voice: michael או shaul. אם Phonikud נכשל - עוברים אוטומטית ל-edge לפי name/rate/pitch",
     "_comment": "he-IL-AvriNeural = קול גבר, he-IL-HilaNeural = קול אישה. rate = מהירות, למשל -10% לאט יותר. pitch = גובה הקול, למשל -3Hz נמוך ורגוע יותר",
     "name": "he-IL-AvriNeural",
     "rate": "-8%",

@@ -35,8 +35,16 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: מטמון מודלי הקול
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-phonikud-v1
+
       - name: התקנת מנוע הקול
-        run: pip install --quiet --disable-pip-version-check edge-tts || echo "edge-tts לא הותקן - יעלה טקסט במקום קול"
+        run: |
+          pip install --quiet --disable-pip-version-check edge-tts || echo "edge-tts לא הותקן - יעלה טקסט במקום קול"
+          pip install --quiet --disable-pip-version-check phonikud piper-onnx onnxruntime huggingface_hub soundfile numpy             || echo "Phonikud לא הותקן - הקול של מיקרוסופט ישמש כגיבוי"
 
       - name: בדיקות לוח זמנים
         env:

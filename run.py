@@ -93,6 +93,32 @@ def make_audio_files(items, voice, rate, pitch="+0Hz"):
     return ok
 
 
+def azure_text(niq):
+    """הטקסט לקול של מיקרוסופט (גיבוי) ולהקראת הטקסט של ימות: כתיב מלא + התאמות הגייה."""
+    return pronounce(full_spelling(niq))
+
+
+def make_voice(items, v):
+    """items: [(key, טקסט מנוקד, נתיב בלי סיומת)] -> {key: קובץ שמע}.
+    מנוע ראשי Phonikud (הטעמה מדויקת), ומה שנכשל - בקול של מיקרוסופט."""
+    done = {}
+    if v.get("engine", "phonikud") == "phonikud":
+        try:
+            from wx import voice_pk
+            for key, text, base in items:
+                try:
+                    done[key] = voice_pk.synth(text, base, v.get("pk_voice", "michael"))
+                except Exception as e:  # noqa: BLE001
+                    warn(f"Phonikud נכשל ל-{key}: {e}")
+        except Exception as e:  # noqa: BLE001
+            warn("Phonikud לא זמין, עובר לקול של מיקרוסופט:", e)
+    rest = [(k, azure_text(t), b + ".mp3") for k, t, b in items if k not in done]
+    if rest:
+        ok = make_audio_files(rest, v.get("name", "he-IL-AvriNeural"), v.get("rate", "-5%"), v.get("pitch", "+0Hz"))
+        done.update({k: p for k, _, p in rest if k in ok})
+    return done
+
+
 def validate(key, text):
     plain = NIKUD_RE.sub("", text)
     if len(plain) < 40:
@@ -138,9 +164,9 @@ def produce(cfg, now, regions, cities, alerts, state, only_live=False):
         try:
             t = fn()
             validate(key, t)
-            spoken = full_spelling(spell_numbers(t))
-            validate_spoken(key, spoken)
-            out[key] = pronounce(spoken)
+            niq = spell_numbers(t)
+            validate_spoken(key, full_spelling(niq))
+            out[key] = niq
         except Exception as e:  # noqa: BLE001
             errors.append(f"{key}: {e}")
             warn("הפקה נכשלה:", key, e)
@@ -159,12 +185,9 @@ def publish(cfg, files, state, dry_audio_dir=None):
     """files: {נתיב_שלוחה: טקסט} -> מעלה 000.wav (או 000.tts כגיבוי) לכל שלוחה."""
     v = cfg.get("voice", {})
     tmp = dry_audio_dir or tempfile.mkdtemp(prefix="wx")
-    items = []
-    for i, (path, text) in enumerate(files.items()):
-        items.append((path, text, os.path.join(tmp, f"f{i:03d}.mp3")))
-    ok_audio = make_audio_files(items, v.get("name", "he-IL-AvriNeural"), v.get("rate", "-5%"),
-                                v.get("pitch", "+0Hz"))
-    log(f"קול: {len(ok_audio)} מתוך {len(items)} קבצים הצליחו")
+    items = [(path, text, os.path.join(tmp, f"f{i:03d}")) for i, (path, text) in enumerate(files.items())]
+    audio = make_voice(items, v)
+    log(f"קול: {len(audio)} מתוך {len(items)} קבצים הצליחו")
     if dry_audio_dir:
         return True
 
@@ -176,16 +199,16 @@ def publish(cfg, files, state, dry_audio_dir=None):
     base = cfg["yemot"]["base"].rstrip("/")
     kinds = state.setdefault("kinds", {})
     failed = []
-    for path, text, mp3 in items:
+    for path, text, _ in items:
         ext = base + path.rstrip("/")
         try:
-            if path in ok_audio:
-                ym.upload_audio(f"{ext}/000.wav", mp3)
+            if path in audio:
+                ym.upload_audio(f"{ext}/000.wav", audio[path])
                 if kinds.get(path) != "wav":
                     ym.delete(f"{ext}/000.tts")
                 kinds[path] = "wav"
             else:
-                ym.upload_text(f"{ext}/000.tts", text.replace("\n", " "))
+                ym.upload_text(f"{ext}/000.tts", azure_text(text).replace("\n", " "))
                 ym.delete(f"{ext}/000.wav")
                 kinds[path] = "tts"
             log("עלה:", ext)
@@ -198,10 +221,9 @@ def publish(cfg, files, state, dry_audio_dir=None):
 
 
 def setup_menus(cfg, dry):
-    msgs = {k: full_spelling(spell_numbers(v)) for k, v in texts.menu_texts(cfg).items()}
+    msgs = {k: spell_numbers(v) for k, v in texts.menu_texts(cfg).items()}
     for k, v in msgs.items():
-        validate_spoken(k or "ראשי", v)
-    msgs = {k: pronounce(v) for k, v in msgs.items()}
+        validate_spoken(k or "ראשי", full_spelling(v))
     log("הודעות תפריט:")
     for k, t in msgs.items():
         log(f"  [{k or 'ראשי'}] {t}")
@@ -209,20 +231,20 @@ def setup_menus(cfg, dry):
         return
     v = cfg.get("voice", {})
     tmp = tempfile.mkdtemp(prefix="wxm")
-    items = [(k, t, os.path.join(tmp, f"m{i}.mp3")) for i, (k, t) in enumerate(msgs.items())]
-    ok = make_audio_files(items, v.get("name", "he-IL-AvriNeural"), v.get("rate", "-5%"), v.get("pitch", "+0Hz"))
+    items = [(k, t, os.path.join(tmp, f"m{i}")) for i, (k, t) in enumerate(msgs.items())]
+    ok = make_voice(items, v)
     ym = Yemot(os.environ["YEMOT_NUMBER"], os.environ["YEMOT_PASSWORD"])
     ym.check_login()
     base = cfg["yemot"]["base"].rstrip("/")
-    for k, t, mp3 in items:
+    for k, t, _ in items:
         folder = base + ("/" + k if k else "/")
         folder = folder.rstrip("/") if k else folder
         target = (folder if folder.endswith("/") else folder + "/")
         if k in ok:
-            ym.upload_audio(target + "M1000.wav", mp3)
+            ym.upload_audio(target + "M1000.wav", ok[k])
             ym.delete(target + "M1000.tts")
         else:
-            ym.upload_text(target + "M1000.tts", t)
+            ym.upload_text(target + "M1000.tts", azure_text(t))
         log("עלה תפריט:", target)
 
 

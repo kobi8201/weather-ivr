@@ -94,4 +94,4 @@ python tests/test_schedule.py                    # בדיקות לוח הזמנ�
 ## מקורות ורישוי
 
 - נתונים: [Open-Meteo](https://open-meteo.com), על בסיס מודלים של ECMWF, NOAA, DWD, UKMO, Météo-France ו-ECCC. **השירות החינמי מיועד לשימוש לא-מסחרי.** לפני הכנסה מהקו (חסות או מנויים) צריך לעבור למנוי מסחרי.
-- קול: edge-tts (הקול של Microsoft Edge). **לשימוש מסחרי** מומלץ לעבור ל-Azure Speech, עם אותו קול ובאופן מורשה.
+- קול: Phonikud (קוד פתוח, קול michael) עם ניקוד והטעמה מפורשים מ-wx/voice_pk.py - שם מתקנים מלעיל/מלרע ושווא נע. אם הוא נכשל, הגיבוי הוא edge-tts (הקול של Microsoft Edge). **לשימוש מסחרי** מומלץ לעבור ל-Azure Speech, עם אותו קול ובאופן מורשה.

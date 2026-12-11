@@ -42,8 +42,9 @@ class Yemot:
             body = b""
             for k, val in (("token", self.token), ("path", path), ("convertAudio", "1")):
                 body += f'--{boundary}{crlf}Content-Disposition: form-data; name="{k}"{crlf}{crlf}{val}{crlf}'.encode()
-            body += (f'--{boundary}{crlf}Content-Disposition: form-data; name="file"; filename="a.mp3"{crlf}'
-                     f"Content-Type: audio/mpeg{crlf}{crlf}").encode() + data + crlf.encode()
+            ext, mime = ("wav", "audio/wav") if file_path.endswith(".wav") else ("mp3", "audio/mpeg")
+            body += (f'--{boundary}{crlf}Content-Disposition: form-data; name="file"; filename="a.{ext}"{crlf}'
+                     f"Content-Type: {mime}{crlf}{crlf}").encode() + data + crlf.encode()
             body += f"--{boundary}--{crlf}".encode()
             return self._check(http_post(API + "UploadFile", body,
                                          {"Content-Type": f"multipart/form-data; boundary={boundary}"}))
