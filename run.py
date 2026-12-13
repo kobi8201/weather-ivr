@@ -181,8 +181,9 @@ def produce(cfg, now, regions, cities, alerts, state, only_live=False):
     return out, errors
 
 
-def publish(cfg, files, state, dry_audio_dir=None):
-    """files: {נתיב_שלוחה: טקסט} -> מעלה 000.wav (או 000.tts כגיבוי) לכל שלוחה."""
+def publish(cfg, files, state, dry_audio_dir=None, stamp=None):
+    """files: {נתיב_שלוחה: טקסט} -> מעלה 000.wav (או 000.tts כגיבוי) לכל שלוחה.
+    בנוסף שומר עותק של כל עדכון בתיקיית ארכיון (ימות שומרת רק את הגרסה הקודמת)."""
     v = cfg.get("voice", {})
     tmp = dry_audio_dir or tempfile.mkdtemp(prefix="wx")
     items = [(path, text, os.path.join(tmp, f"f{i:03d}")) for i, (path, text) in enumerate(files.items())]
@@ -198,6 +199,8 @@ def publish(cfg, files, state, dry_audio_dir=None):
     ym.check_login()
     base = cfg["yemot"]["base"].rstrip("/")
     kinds = state.setdefault("kinds", {})
+    archive = cfg["yemot"].get("archive")
+    tag = (stamp or datetime.now()).strftime("%Y%m%d_%H%M")
     failed = []
     for path, text, _ in items:
         ext = base + path.rstrip("/")
@@ -215,6 +218,16 @@ def publish(cfg, files, state, dry_audio_dir=None):
         except Exception as e:  # noqa: BLE001
             failed.append(path)
             warn("העלאה נכשלה:", ext, e)
+            continue
+        if archive:  # עותק לארכיון - כישלון כאן לא פוגע בעדכון עצמו
+            arc = base + "/" + archive.strip("/") + path.rstrip("/")
+            try:
+                if path in audio:
+                    ym.upload_audio(f"{arc}/{tag}.wav", audio[path])
+                else:
+                    ym.upload_text(f"{arc}/{tag}.tts", azure_text(text).replace("\n", " "))
+            except Exception as e:  # noqa: BLE001
+                warn("שמירה בארכיון נכשלה:", arc, e)
     if failed:
         warn(f"{len(failed)} שלוחות לא עודכנו: {failed}")
     return not failed
@@ -357,7 +370,7 @@ def main():
         log("נכנסה שבת/חג בזמן ההפקה - לא מפרסמים.")
         return
 
-    all_ok = publish(cfg, files, state)
+    all_ok = publish(cfg, files, state, stamp=now)
 
     # 6. שמירת מצב
     p = next((r.cur.get("pressure_msl") for r in regions if "גּוּשׁ" in r.short and r.cur), None)
