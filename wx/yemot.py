@@ -55,6 +55,14 @@ class Yemot:
         return retry(lambda: self._form("UploadTextFile", {"what": path, "contents": text}),
                      tries=4, what=f"העלאת {path}")
 
+    def list_files(self, path):
+        """שמות הקבצים בתיקייה (רשימה ריקה אם התיקייה לא קיימת)."""
+        try:
+            j = self._form("GetIVR2Dir", {"path": path})
+        except Exception:  # noqa: BLE001
+            return []
+        return [f.get("name", "") for f in j.get("files", [])]
+
     def delete(self, path):
         """מחיקה שקטה: אם הקובץ לא קיים זה בסדר."""
         try:

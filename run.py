@@ -181,6 +181,20 @@ def produce(cfg, now, regions, cities, alerts, state, only_live=False):
     return out, errors
 
 
+ARCHIVE_NAME = re.compile(r"^(\d{8}_\d{4})\.(wav|tts)$")
+
+
+def prune_archive(ym, folder, now, keep_days):
+    """מוחק מהארכיון רק קבצים בשם תאריך_שעה שישנים מ-keep_days ימים."""
+    if not keep_days:
+        return
+    cutoff = (now - timedelta(days=keep_days)).strftime("%Y%m%d_%H%M")
+    for name in ym.list_files(folder):
+        m = ARCHIVE_NAME.match(name)
+        if m and m.group(1) < cutoff:
+            ym.delete(f"{folder}/{name}")
+
+
 def publish(cfg, files, state, dry_audio_dir=None, stamp=None):
     """files: {נתיב_שלוחה: טקסט} -> מעלה 000.wav (או 000.tts כגיבוי) לכל שלוחה.
     בנוסף שומר עותק של כל עדכון בתיקיית ארכיון (ימות שומרת רק את הגרסה הקודמת)."""
@@ -200,6 +214,7 @@ def publish(cfg, files, state, dry_audio_dir=None, stamp=None):
     base = cfg["yemot"]["base"].rstrip("/")
     kinds = state.setdefault("kinds", {})
     archive = cfg["yemot"].get("archive")
+    keep_days = cfg["yemot"].get("archive_days", 14)
     tag = (stamp or datetime.now()).strftime("%Y%m%d_%H%M")
     failed = []
     for path, text, _ in items:
@@ -228,6 +243,7 @@ def publish(cfg, files, state, dry_audio_dir=None, stamp=None):
                     ym.upload_text(f"{arc}/{tag}.tts", azure_text(text).replace("\n", " "))
             except Exception as e:  # noqa: BLE001
                 warn("שמירה בארכיון נכשלה:", arc, e)
+            prune_archive(ym, arc, stamp or datetime.now(), keep_days)
     if failed:
         warn(f"{len(failed)} שלוחות לא עודכנו: {failed}")
     return not failed
