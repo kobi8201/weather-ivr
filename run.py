@@ -214,7 +214,7 @@ def publish(cfg, files, state, dry_audio_dir=None, stamp=None):
     base = cfg["yemot"]["base"].rstrip("/")
     kinds = state.setdefault("kinds", {})
     archive = cfg["yemot"].get("archive")
-    keep_days = cfg["yemot"].get("archive_days", 14)
+    keep_days = cfg["yemot"].get("archive_days", 7)
     tag = (stamp or datetime.now()).strftime("%Y%m%d_%H%M")
     failed = []
     for path, text, _ in items:
