@@ -235,7 +235,7 @@ def publish(cfg, files, state, dry_audio_dir=None, stamp=None):
             warn("העלאה נכשלה:", ext, e)
             continue
         if archive:  # עותק לארכיון - כישלון כאן לא פוגע בעדכון עצמו
-            arc = base + "/" + archive.strip("/") + path.rstrip("/")
+            arc = ext if archive == "same" else base + "/" + archive.strip("/") + path.rstrip("/")
             try:
                 if path in audio:
                     ym.upload_audio(f"{arc}/{tag}.wav", audio[path])
