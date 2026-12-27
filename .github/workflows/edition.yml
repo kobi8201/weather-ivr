@@ -5,6 +5,9 @@ on:
     - cron: "41 13-20 * * *"   # גיבוי בלבד; המפעיל הראשי הוא ticker.yml
   workflow_dispatch:
     inputs:
+      publish_run:
+        description: "מספר ריצת בדיקה שאושרה - להעלות את הקובץ שלה לקו"
+        default: ""
       test:
         description: "בדיקה: להפיק קובץ להאזנה בלי להעלות לקו"
         type: boolean
@@ -16,6 +19,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: edition
@@ -39,6 +43,15 @@ jobs:
           pip install --quiet --disable-pip-version-check edge-tts || echo "edge-tts לא הותקן"
           pip install --quiet --disable-pip-version-check imageio-ffmpeg || echo "ffmpeg לא הותקן - בלי האטה"
 
+      - name: הקובץ שאושר
+        if: inputs.publish_run != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: edition-sample
+          path: output/approved
+          run-id: ${{ inputs.publish_run }}
+          github-token: ${{ github.token }}
+
       - name: הפקה והעלאה
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -48,7 +61,9 @@ jobs:
           EDITION_YEMOT_PASSWORD: ${{ secrets.EDITION_YEMOT_PASSWORD }}
           PYTHONIOENCODING: utf-8
         run: |
-          if [ "${{ inputs.check }}" = "true" ]; then
+          if [ -n "${{ inputs.publish_run }}" ]; then
+            python edition.py --publish output/approved/last.wav
+          elif [ "${{ inputs.check }}" = "true" ]; then
             python edition.py --check
           elif [ "${{ inputs.test }}" = "true" ]; then
             python edition.py --test

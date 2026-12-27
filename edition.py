@@ -15,7 +15,7 @@ import time
 from datetime import datetime, timedelta
 
 from run import OUT, azure_text, israel_now, make_audio_files
-from wx import edition, voice_gemini
+from wx import checker, edition, voice_gemini
 from wx.data import build_points, fetch_points, fetch_yomtov_dates
 from wx.schedule import HolyCalendar
 from wx.util import heb_day, log, warn
@@ -57,16 +57,71 @@ def slow_down(path, tempo):
         return path
 
 
+def gemini_take(cfg, text, base):
+    """מפיק ובודק. אם הבודק מוצא טעויות מפיק שוב (בלי לשנות את הנוסח) ושומר את הניסיון הטוב ביותר."""
+    ec = cfg["edition"]
+    best = None
+    for k in range(ec.get("check_attempts", 3)):
+        try:
+            path = voice_gemini.synth(edition.tts_text(text), f"{base}{k}.wav", ec["voice"])
+        except Exception as e:  # noqa: BLE001
+            if best:
+                warn("ניסיון נוסף נכשל:", e)
+                break
+            raise
+        path = slow_down(path, ec.get("tempo"))
+        try:
+            errors = checker.check(path, text, ec.get("check_models", []))
+        except Exception as e:  # noqa: BLE001
+            warn("אין בדיקת הגייה:", e)
+            errors = None
+        log(f"ניסיון {k + 1}: {checker.report(errors)}")
+        if best is None or (errors is not None and (best[1] is None or len(errors) < len(best[1]))):
+            best = (path, errors)
+        if not errors:
+            break
+    os.replace(best[0], base + ".wav")
+    with open(os.path.join(os.path.dirname(base), "check.txt"), "w", encoding="utf-8") as f:
+        f.write(checker.report(best[1]) + "\n")
+    return base + ".wav"
+
+
 def make_voice(cfg, text, base):
     """Gemini (Charon), ואם נכשל - הקול של מיקרוסופט, כדי שהקו לא יישאר בלי עדכון."""
     try:
-        path = voice_gemini.synth(edition.tts_text(text), base + ".wav", cfg["edition"]["voice"])
-        return slow_down(path, cfg["edition"].get("tempo")), "Gemini"
+        return gemini_take(cfg, text, base), "Gemini"
     except Exception as e:  # noqa: BLE001
         warn("Gemini נכשל, עובר לקול של מיקרוסופט:", e)
     v = cfg["voice"]
     ok = make_audio_files([("e", azure_text(text), base + ".mp3")], v["name"], v["rate"], v["pitch"])
     return (base + ".mp3", "Microsoft") if ok else (None, None)
+
+
+def upload(cfg, cal, state, target, now, audio, engine):
+    ec = cfg["edition"]
+    if now < target[0]:
+        wait = (target[0] - now).total_seconds()
+        log(f"ממתין {wait / 60:.0f} דקות עד {target[0]:%H:%M}")
+        time.sleep(wait)
+    if cal.blocked(max(now, target[0])):
+        log("שבת או חג - לא מעלים.")
+        return
+    # קו נפרד: בלי נפילה לקו הראשי, כדי שלא יעלה בטעות למקום הלא נכון
+    prefix = "EDITION_" if ec.get("separate_line") else ""
+    number, password = os.environ.get(prefix + "YEMOT_NUMBER"), os.environ.get(prefix + "YEMOT_PASSWORD")
+    if not number or not password:
+        sys.exit(f"חסרים {prefix}YEMOT_NUMBER / {prefix}YEMOT_PASSWORD")
+    if not ec.get("path"):
+        sys.exit("לא הוגדרה שלוחה (edition.path) - לא מעלים")
+    ym = Yemot(number, password)
+    ym.check_login()
+    folder = cfg["yemot"]["base"].rstrip("/") + ec["path"].rstrip("/")
+    # ימות משמיעה קודם את המספר הגבוה ביותר - מעלים כהודעה חדשה מעל מה שכבר יש (גם אם הועלה ידנית)
+    name = ym.upload_next(folder, audio)
+    log("עלה:", folder, name, engine)
+    state["last_date"] = now.date().isoformat()
+    with open(STATE, "w", encoding="utf-8") as f:
+        json.dump(state, f)
 
 
 def main():
@@ -75,11 +130,12 @@ def main():
     ap.add_argument("--text", action="store_true")
     ap.add_argument("--check", action="store_true", help="בדיקת התחברות לקו, בלי להעלות")
     ap.add_argument("--now", help="לבדיקות: 2027-01-02T18:00")
+    ap.add_argument("--publish", help="להעלות קובץ שאושר (בזמן המהדורה)")
     args = ap.parse_args()
     with open(os.path.join(HERE, "config.json"), encoding="utf-8") as f:
         cfg = json.load(f)
     ec = cfg["edition"]
-    testing = args.test or args.text
+    testing = args.test or args.text or bool(args.publish)
     if args.check:
         ym = Yemot(os.environ["EDITION_YEMOT_NUMBER"], os.environ["EDITION_YEMOT_PASSWORD"])
         ym.check_login()
@@ -124,6 +180,20 @@ def main():
         if not (t - timedelta(minutes=25) <= now <= t + timedelta(hours=3)):
             log(f"המהדורה הבאה ב-{t:%H:%M}.")
             return
+    if args.publish:
+        if not target or cal.blocked(now):
+            sys.exit("היום אין מהדורה או שזה זמן שבת/חג - לא מעלים.")
+        if state.get("last_date") == now.date().isoformat():
+            sys.exit("המהדורה של היום כבר עלתה.")
+        if not os.path.isfile(args.publish):
+            sys.exit("הקובץ המאושר לא נמצא.")
+        if target[0] - now > timedelta(minutes=40):
+            sys.exit(f"מוקדם מדי - אפשר להעלות מ-40 דקות לפני {target[0]:%H:%M}.")
+        upload(cfg, cal, state, target, now, args.publish, "מאושר")
+        return
+    if not testing and ec.get("require_approval"):
+        log("המהדורה ממתינה לאישור - לא מעלים אוטומטית.")
+        return
     motzash = target[1] if target else heb_day(now.date()) == 6
 
     text = edition.build(ec, edition.fetch(), now, motzash,
@@ -141,29 +211,7 @@ def main():
     if not audio:
         sys.exit("אין קול - לא מעלים, העדכון הקודם נשאר בקו.")
 
-    if now < target[0]:
-        wait = (target[0] - now).total_seconds()
-        log(f"ממתין {wait / 60:.0f} דקות עד {target[0]:%H:%M}")
-        time.sleep(wait)
-    if cal.blocked(max(now, target[0])):
-        log("שבת או חג - לא מעלים.")
-        return
-    # קו נפרד: בלי נפילה לקו הראשי, כדי שלא יעלה בטעות למקום הלא נכון
-    prefix = "EDITION_" if ec.get("separate_line") else ""
-    number, password = os.environ.get(prefix + "YEMOT_NUMBER"), os.environ.get(prefix + "YEMOT_PASSWORD")
-    if not number or not password:
-        sys.exit(f"חסרים {prefix}YEMOT_NUMBER / {prefix}YEMOT_PASSWORD")
-    if not ec.get("path"):
-        sys.exit("לא הוגדרה שלוחה (edition.path) - לא מעלים")
-    ym = Yemot(number, password)
-    ym.check_login()
-    folder = cfg["yemot"]["base"].rstrip("/") + ec["path"].rstrip("/")
-    # ימות משמיעה קודם את המספר הגבוה ביותר - מעלים כהודעה חדשה מעל מה שכבר יש (גם אם הועלה ידנית)
-    name = ym.upload_next(folder, audio)
-    log("עלה:", folder, name, engine)
-    state["last_date"] = now.date().isoformat()
-    with open(STATE, "w", encoding="utf-8") as f:
-        json.dump(state, f)
+    upload(cfg, cal, state, target, now, audio, engine)
 
 
 if __name__ == "__main__":
