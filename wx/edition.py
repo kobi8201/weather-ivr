@@ -121,7 +121,7 @@ def tts_text(text):
         if p.startswith(("בשורה חשובה", "שימו לב")):  # ההפסקות שהיו בהקלטה המאושרת
             p = f"<short pause> {p} <short pause>"
         parts.append(p)
-    return "\n\n".join(parts).replace("עֶשְׂרֵה", "עֶשְׂרֵא").replace("עֶשְׂרִים", "עֶסְרִים")
+    return "\n\n".join(parts).replace("עֶשְׂרֵה", "עֶשְׂרֵא").replace("עֶשְׂרִים", "עֶסְרִים").replace("הביטחוני", "הַבִּיטְכוֹנִי")
 
 
 def fetch():

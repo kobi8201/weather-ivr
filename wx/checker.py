@@ -48,9 +48,9 @@ def parse(answer):
 def _ask(data, mime, prompt, models):
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     last = None
-    for k, model in enumerate(list(models) * 3):
-        if k and k % len(models) == 0:
-            time.sleep(15)  # עומס זמני בשרת
+    for k, model in enumerate(models):
+        if k:
+            time.sleep(5)  # עומס זמני בשרת
         body = json.dumps({"model": model, "input": [{"type": "user_input", "content": [
             {"type": "audio", "data": data, "mime_type": mime},
             {"type": "text", "text": prompt}]}]}).encode("utf-8")
