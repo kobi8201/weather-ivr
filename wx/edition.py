@@ -60,9 +60,12 @@ def rnd(x):
     return int(math.floor(x + 0.5))
 
 
+VARIETY = False  # המשתמש ביקש להיצמד למילים שאישר (הראשונה בכל רשימה)
+
+
 def pick(options, today, salt=0):
     """ניסוח שמתחלף מיום ליום - אותו מבנה ואותה משמעות, בלי לחזור על אותן מילים."""
-    return options[(today.toordinal() + salt) % len(options)]
+    return options[(today.toordinal() + salt) % len(options)] if VARIETY else options[0]
 
 
 TONIGHT = ["הלילה", "ובלילה הקרוב", "נתחיל בלילה הקרוב", "ומה צפוי הלילה"]
@@ -113,7 +116,12 @@ def spoken_numbers(text):
 
 def tts_text(text):
     """תיקוני הגייה לקול Gemini שהמשתמש אישר - לא לתצוגה."""
-    return text.replace("עֶשְׂרֵה", "עֶשְׂרֵא").replace("עֶשְׂרִים", "עֶסְרִים")
+    parts = []
+    for p in text.split("\n\n"):
+        if p.startswith(("בשורה חשובה", "שימו לב")):  # ההפסקות שהיו בהקלטה המאושרת
+            p = f"<short pause> {p} <short pause>"
+        parts.append(p)
+    return "\n\n".join(parts).replace("עֶשְׂרֵה", "עֶשְׂרֵא").replace("עֶשְׂרִים", "עֶסְרִים")
 
 
 def fetch():
@@ -207,7 +215,7 @@ def day_sentence(vals, prev, n, today):
         low = rnd(vals[low_i]["min"])
         s.append(f"{pick(COLD_MORNING, today, n)}, {names[low_i]} יורדים {prefix('ל', num(low))} מַעֲלוֹת, {pick(DRESS, today, n)}")
     if not s:
-        s.append(pick(CALM, today, n).format(feel=feel(avg)))
+        s.append(CALM[n % len(CALM)].format(feel=feel(avg)))
     return big, " ".join(s[:3])
 
 

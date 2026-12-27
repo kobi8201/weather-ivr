@@ -4,6 +4,7 @@ import base64
 import json
 import os
 import re
+import time
 import urllib.error
 from concurrent.futures import ThreadPoolExecutor
 
@@ -13,7 +14,8 @@ from .voice_gemini import URL
 PROMPT = """You are a strict Hebrew diction editor. Listen to this Hebrew weather broadcast and compare it
 with the intended text below (vowel points show the intended pronunciation).
 Report ONLY clear errors you actually hear: wrong vowel, khaf instead of kaf (or the reverse), wrong number
-or gender, skipped or added words. Do not report style, speed, or acceptable colloquial pronunciation.
+or gender, skipped or added words, swallowed, slurred or blurred consonants (for example khet heard as he:
+"habit'honi" instead of "habitkhoni"), and any word that is not crisp and fully articulated. Do not report style, speed, or acceptable colloquial pronunciation.
 The listener already approved these - never report them: "יראי השם" said as "yirei hashem", the voice,
 the wording itself.
 Answer with a JSON array only, no other text: [{"time":"0:00","heard":"...","expected":"..."}].
@@ -46,12 +48,14 @@ def parse(answer):
 def _ask(data, mime, prompt, models):
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     last = None
-    for model in models:
+    for k, model in enumerate(list(models) * 3):
+        if k and k % len(models) == 0:
+            time.sleep(15)  # עומס זמני בשרת
         body = json.dumps({"model": model, "input": [{"type": "user_input", "content": [
             {"type": "audio", "data": data, "mime_type": mime},
             {"type": "text", "text": prompt}]}]}).encode("utf-8")
         try:
-            reply = http_post(URL, body, {"x-goog-api-key": key, "Content-Type": "application/json"}, timeout=240)
+            reply = http_post(URL, body, {"x-goog-api-key": key, "Content-Type": "application/json"}, timeout=90)
             return parse(_text_of(json.loads(reply)))
         except urllib.error.HTTPError as e:
             last = f"{model}: {e.code} {e.read()[:300].decode('utf-8', 'replace')}"
