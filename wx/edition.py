@@ -267,7 +267,8 @@ def special_events(cfg, days):
 
 def build(cfg, data, now, motzash, kinneret=None):
     """cfg = config['edition']. מחזיר את טקסט המהדורה (פסקאות)."""
-    greet = "ערב טוב לכל חברי הקו הביטחוני" + (" וְשָׁבוּעַ טוֹב." if motzash else ".")
+    today = "מוצאי שבת" if motzash else "יום " + DAY_NAMES[heb_day(now.date())]
+    greet = "ערב טוב לכל חברי הקו הביטחוני" + (" וְשָׁבוּעַ טוֹב." if motzash else ".") + f" היום {today}."
     out = [f"{greet} אנחנו כאן בפינת מזג האוויר מבית הקו הביטחוני של יראי השם, {pick(OPENINGS, now.date())}"]
     until = cfg.get("announcement_until")
     if cfg.get("announcement") and until and now.date().isoformat() <= until:
