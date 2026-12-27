@@ -59,12 +59,20 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--test", action="store_true")
     ap.add_argument("--text", action="store_true")
+    ap.add_argument("--check", action="store_true", help="בדיקת התחברות לקו, בלי להעלות")
     ap.add_argument("--now", help="לבדיקות: 2027-01-02T18:00")
     args = ap.parse_args()
     with open(os.path.join(HERE, "config.json"), encoding="utf-8") as f:
         cfg = json.load(f)
     ec = cfg["edition"]
     testing = args.test or args.text
+    if args.check:
+        ym = Yemot(os.environ["EDITION_YEMOT_NUMBER"], os.environ["EDITION_YEMOT_PASSWORD"])
+        ym.check_login()
+        folder = cfg["yemot"]["base"].rstrip("/") + ec["path"].rstrip("/")
+        names = ym.dir_names(folder)
+        log("בדיקת קו תקינה.", folder, "קבצים:", sorted(names), "הבא:", next_name(names))
+        return
     if not ec.get("enabled") and not testing:
         log("המהדורה היומית כבויה (edition.enabled=false).")
         return

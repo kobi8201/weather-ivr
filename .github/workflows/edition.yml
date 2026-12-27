@@ -9,6 +9,10 @@ on:
         description: "בדיקה: להפיק קובץ להאזנה בלי להעלות לקו"
         type: boolean
         default: false
+      check:
+        description: "בדיקה: התחברות לקו ורשימת השלוחה, בלי להעלות"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -42,7 +46,9 @@ jobs:
           EDITION_YEMOT_PASSWORD: ${{ secrets.EDITION_YEMOT_PASSWORD }}
           PYTHONIOENCODING: utf-8
         run: |
-          if [ "${{ inputs.test }}" = "true" ]; then
+          if [ "${{ inputs.check }}" = "true" ]; then
+            python edition.py --check
+          elif [ "${{ inputs.test }}" = "true" ]; then
             python edition.py --test
           else
             python edition.py
