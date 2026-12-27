@@ -24,3 +24,6 @@ assert "עֶשְׂרֵה" not in edition.tts_text(edition.num(13))
 assert "שִׁשִּׁים וּשְׁנַיִם סַנְטִימֶטְרִים" in edition.kinneret_line((date(2026, 12, 24), -213.62))
 assert "נכון ליום חמישי" in edition.kinneret_line((date(2026, 12, 24), -213.62))
 print("תקין")
+assert runner.next_name([]) == "000.wav"
+assert runner.next_name(["000.wav", "007.wav", "M1000.wav", "ext.ini"]) == "008.wav"
+print("שמות קבצים תקינים")

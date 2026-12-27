@@ -63,6 +63,11 @@ class Yemot:
             return []
         return [f.get("name", "") for f in j.get("files", [])]
 
+    def dir_names(self, path):
+        """כמו list_files, אבל כישלון נזרק - כדי לא לדרוס קבצים קיימים בטעות."""
+        j = retry(lambda: self._form("GetIVR2Dir", {"path": path}), tries=3, what=f"רשימת {path}")
+        return [f.get("name", "") for f in j.get("files", [])]
+
     def delete(self, path):
         """מחיקה שקטה: אם הקובץ לא קיים זה בסדר."""
         try:

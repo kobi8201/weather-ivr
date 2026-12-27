@@ -8,11 +8,12 @@
 import argparse
 import json
 import os
+import re
 import sys
 import time
 from datetime import datetime, timedelta
 
-from run import OUT, azure_text, israel_now, make_audio_files, prune_archive
+from run import OUT, azure_text, israel_now, make_audio_files
 from wx import edition, voice_gemini
 from wx.data import build_points, fetch_points, fetch_yomtov_dates
 from wx.schedule import HolyCalendar
@@ -35,6 +36,12 @@ def target_for(d, cfg, cal):
         return None
     h, m = map(int, ec["weekday_time"].split(":"))
     return datetime(d.year, d.month, d.day, h, m), False
+
+
+def next_name(names):
+    """שם ההודעה הבאה בשלוחה: המספר הגבוה ביותר + 1."""
+    nums = [int(m.group(1)) for n in names if (m := re.match(r"^(\d{3})\.(wav|tts|mp3)$", n))]
+    return f"{max(nums, default=-1) + 1:03d}.wav"
 
 
 def make_voice(cfg, text, base):
@@ -62,6 +69,7 @@ def main():
         log("המהדורה היומית כבויה (edition.enabled=false).")
         return
 
+    start = ec.get("start_date")
     city = next(c for m in cfg["city_menus"] for c in m["cities"] if c["name"] == "יְרוּשָׁלַיִם")
     fc = fetch_points([city])
     now = datetime.fromisoformat(args.now) if args.now else israel_now(fc[0].get("utc_offset_seconds", 7200))
@@ -81,6 +89,9 @@ def main():
         state = {}
     target = target_for(now.date(), cfg, cal)
     if not testing:
+        if start and now.date().isoformat() < start:
+            log(f"ההעלאה מתחילה ב-{start}.")
+            return
         if not target or state.get("last_date") == now.date().isoformat():
             log("אין מהדורה שמחכה.")
             return
@@ -123,17 +134,19 @@ def main():
     ym = Yemot(number, password)
     ym.check_login()
     folder = cfg["yemot"]["base"].rstrip("/") + ec["path"].rstrip("/")
-    ym.upload_audio(f"{folder}/000.wav", audio)
-    ym.delete(f"{folder}/000.tts")
-    log("עלה:", folder, engine)
+    # ימות משמיעה קודם את המספר הגבוה ביותר - מעלים כהודעה חדשה מעל מה שכבר יש (גם אם הועלה ידנית)
+    name = next_name(ym.dir_names(folder))
+    ym.upload_audio(f"{folder}/{name}", audio)
+    log("עלה:", folder, name, engine)
+    cutoff = (target[0] - timedelta(days=cfg["yemot"].get("archive_days", 7))).date().isoformat()
+    mine = state.get("uploaded", [])
+    for day, old in mine:
+        if day < cutoff:
+            ym.delete(f"{folder}/{old}")
+    state["uploaded"] = [u for u in mine if u[0] >= cutoff] + [[now.date().isoformat(), name]]
     state["last_date"] = now.date().isoformat()
     with open(STATE, "w", encoding="utf-8") as f:
         json.dump(state, f)
-    try:
-        ym.upload_audio(f"{folder}/{target[0]:%Y%m%d_%H%M}.wav", audio)
-        prune_archive(ym, folder, target[0], cfg["yemot"].get("archive_days", 7))
-    except Exception as e:  # noqa: BLE001
-        warn("שמירה בארכיון נכשלה:", e)
 
 
 if __name__ == "__main__":
