@@ -59,6 +59,28 @@ def rnd(x):
     return int(math.floor(x + 0.5))
 
 
+def pick(options, today, salt=0):
+    """ניסוח שמתחלף מיום ליום - אותו מבנה ואותה משמעות, בלי לחזור על אותן מילים."""
+    return options[(today.toordinal() + salt) % len(options)]
+
+
+OPENINGS = ["עם התחזית לשבוע הקרוב.", "והרי התחזית לשבוע הקרוב.", "ולפניכם התחזית לשבוע הקרוב.",
+            "עם מה שצפוי לנו בשבוע הקרוב."]
+TONIGHT = ["הלילה", "ובלילה הקרוב", "נתחיל בלילה הקרוב", "ומה צפוי הלילה"]
+AVERAGE = ["הטמפרטורה הממוצעת", "ובטמפרטורות, בממוצע", "הטמפרטורות בממוצע", "ומבחינת הטמפרטורה"]
+WINDY = ["רוחות חזקות.", "ינשבו רוחות חזקות.", "צפויות רוחות חזקות."]
+VERY_WINDY = ["רוחות חזקות מאוד, כדאי לחזק חפצים במרפסות.", "רוחות עזות, כדאי לאבטח חפצים במרפסות.",
+              "רוחות חזקות מאוד, שימו לב לחפצים במרפסות."]
+COLDER = ["מתקרר באופן ניכר.", "התקררות מורגשת.", "הטמפרטורות צונחות."]
+WARMER = ["מתחמם.", "עלייה בטמפרטורות.", "נעשה חמים יותר."]
+COLD_MORNING = ["בוקר קר", "בבוקר קר", "שעות בוקר קרות"]
+DRESS = ["לִבְשׁוּ חם.", "כדאי להתלבש חם.", "הלבישו את הילדים היטב."]
+CALM = ["{feel} ויבש, נוח לסידורים בחוץ.", "בלי שינוי של ממש.", "יבש ויציב.", "ממשיך {feel} ויבש.",
+        "יום נוח ויבש.", "מזג אוויר רגוע."]
+CLOSE_WEEKDAY = ["ערב טוב ובשורות טובות.", "ערב טוב, ובשורות משמחות.", "שיהיה ערב טוב ובשורות טובות."]
+CLOSE_MOTZASH = ["שבוע טוב ובשורות טובות.", "שבוע טוב ומבורך.", "שיהיה שבוע טוב ובשורות טובות."]
+
+
 def tts_text(text):
     """תיקוני הגייה לקול Gemini שהמשתמש אישר - לא לתצוגה."""
     return text.replace("עֶשְׂרֵה", "עֶשְׂרֵא").replace("עֶשְׂרִים", "עֶסְרִים")
@@ -122,7 +144,7 @@ def _join(names):
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " ו" + names[-1]
 
 
-def day_sentence(vals, prev, n):
+def day_sentence(vals, prev, n, today):
     """(משמעותי?, משפטים שימושיים על היום). n = מספר היום ברשימה, לגיוון."""
     names = [r[0] for r in REGIONS]
     wet = [names[i] for i, v in enumerate(vals) if v["mm"] >= 1]
@@ -144,25 +166,23 @@ def day_sentence(vals, prev, n):
     elif drip:
         s.append(f"ברוב הארץ יבש, {_join(drip)} ייתכן טפטוף.")
     if gust >= 60:
-        s.append("רוחות חזקות מאוד, כדאי לחזק חפצים במרפסות." if gust >= 75 else "רוחות חזקות.")
+        s.append(pick(VERY_WINDY if gust >= 75 else WINDY, today, n))
     if hi >= 33:
         s.append("חם מאוד, הקפידו לשתות.")
     if change <= -3:
-        s.append("מתקרר באופן ניכר.")
+        s.append(pick(COLDER, today, n))
     elif change >= 3:
-        s.append("מתחמם.")
+        s.append(pick(WARMER, today, n))
     if vals[low_i]["min"] <= 5:
         low = rnd(vals[low_i]["min"])
-        s.append(f"בוקר קר, {names[low_i]} יורדים {prefix('ל', num(low))} מַעֲלוֹת, לבשו חם.")
+        s.append(f"{pick(COLD_MORNING, today, n)}, {names[low_i]} יורדים {prefix('ל', num(low))} מַעֲלוֹת, {pick(DRESS, today, n)}")
     if not s:
-        calm = [f"{feel(avg)} ויבש, נוח לסידורים בחוץ.", "בלי שינוי של ממש.", "יבש ויציב.",
-                f"ממשיך {feel(avg)} ויבש."]
-        s.append(calm[n % len(calm)])
+        s.append(pick(CALM, today, n).format(feel=feel(avg)))
     return big, " ".join(s[:3])
 
 
-def temps_line(vals, first=False):
-    head = "הטמפרטורה הממוצעת: " if first else ""
+def temps_line(vals, today=None, first=False):
+    head = pick(AVERAGE, today) + ": " if first else ""
     deg = "מַעֲלָה אַחַת" if vals[0]["avg"] == 1 else f"{num(vals[0]['avg'])} מַעֲלוֹת"
     return (f"{head}בירושלים {deg}, במרכז {num(vals[1]['avg'])}, "
             f"בצפון {num(vals[2]['avg'])}, ובדרום {num(vals[3]['avg'])}.")
@@ -184,7 +204,7 @@ def tonight_line(data, now):
     sky = "בהיר" if cloud < 25 else "מעונן חלקית" if cloud < 60 else "מעונן"
     wet = [REGIONS[i][0] for i in range(4) if rain[i] >= 1]
     tail = f"עם גשם {_join(wet)}" if wet else "ויבש"
-    return f"הלילה: {feel(avg)}, {sky} {tail}. הטמפרטורה הממוצעת בארץ {num(avg)} מַעֲלוֹת."
+    return f"{pick(TONIGHT, now.date())}: {feel(avg)}, {sky} {tail}. הטמפרטורה הממוצעת בארץ {num(avg)} מַעֲלוֹת."
 
 
 def week_summary(data, now):
@@ -230,7 +250,7 @@ def special_events(cfg, days):
 def build(cfg, data, now, motzash, kinneret=None):
     """cfg = config['edition']. מחזיר את טקסט המהדורה (פסקאות)."""
     greet = "ערב טוב לכל חברי הקו הביטחוני" + (" וְשָׁבוּעַ טוֹב." if motzash else ".")
-    out = [f"{greet} אנחנו כאן בפינת מזג האוויר מבית הקו הביטחוני של יראי השם, עם התחזית לשבוע הקרוב."]
+    out = [f"{greet} אנחנו כאן בפינת מזג האוויר מבית הקו הביטחוני של יראי השם, {pick(OPENINGS, now.date())}"]
     until = cfg.get("announcement_until")
     if cfg.get("announcement") and until and now.date().isoformat() <= until:
         out.append(cfg["announcement"])
@@ -244,8 +264,8 @@ def build(cfg, data, now, motzash, kinneret=None):
         label = wd if wd == "שבת" else f"יום {wd}"
         if n == 0:
             label = f"מחר, {label}"
-        big, sentence = day_sentence(vals, prev, n)
-        out.append(f"{'שימו לב, ' if big else ''}{label}: {sentence} {temps_line(vals, n == 0)}")
+        big, sentence = day_sentence(vals, prev, n, now.date())
+        out.append(f"{'שימו לב, ' if big else ''}{label}: {sentence} {temps_line(vals, now.date(), n == 0)}")
         prev = vals
 
     events = special_events(cfg, days)
@@ -256,5 +276,5 @@ def build(cfg, data, now, motzash, kinneret=None):
         k = kinneret_line(kinneret)
         if k:
             out.append(k)
-    out.append("שבוע טוב ובשורות טובות." if motzash else "ערב טוב ובשורות טובות.")
+    out.append(pick(CLOSE_MOTZASH if motzash else CLOSE_WEEKDAY, now.date()))
     return "\n\n".join(out)
