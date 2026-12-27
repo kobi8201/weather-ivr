@@ -41,6 +41,24 @@ def target_for(d, cfg, cal):
     return datetime(d.year, d.month, d.day, h, m), False
 
 
+def trim_pauses(path, longest):
+    """מקצר רק שתיקות ארוכות (מעל longest שניות). לא נוגע בדיבור. אם נכשל - נשאר המקור."""
+    if not longest:
+        return path
+    try:
+        exe = shutil.which("ffmpeg")
+        if not exe:
+            import imageio_ffmpeg
+            exe = imageio_ffmpeg.get_ffmpeg_exe()
+        out = path[:-4] + "_trim.wav"
+        rule = f"silenceremove=stop_periods=-1:stop_duration={longest}:stop_threshold=-40dB:stop_silence={longest}"
+        subprocess.run([exe, "-y", "-loglevel", "error", "-i", path, "-af", rule, out], check=True)
+        os.replace(out, path)
+    except Exception as e:  # noqa: BLE001
+        warn("קיצור השתיקות נכשל:", e)
+    return path
+
+
 def slow_down(path, tempo):
     """מאט את ההקלטה בלי לשנות את גובה הקול. אם נכשל - נשארת ההקלטה המקורית."""
     if not tempo or tempo == 1:
@@ -74,7 +92,8 @@ def pace(path, text, sec_per_letter):
 
 def one_take(cfg, text, path):
     ec = cfg["edition"]
-    path = pace(voice_gemini.synth(edition.tts_text(text), path, ec["voice"]), text, ec.get("sec_per_letter"))
+    path = trim_pauses(voice_gemini.synth(edition.tts_text(text), path, ec["voice"]), ec.get("max_pause"))
+    path = pace(path, text, ec.get("sec_per_letter"))
     try:
         errors = checker.check(path, text, ec.get("check_models", []), edition.spoken_numbers(text))
     except Exception as e:  # noqa: BLE001
