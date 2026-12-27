@@ -35,7 +35,9 @@ jobs:
           python-version: "3.12"
 
       - name: קול גיבוי
-        run: pip install --quiet --disable-pip-version-check edge-tts || echo "edge-tts לא הותקן"
+        run: |
+          pip install --quiet --disable-pip-version-check edge-tts || echo "edge-tts לא הותקן"
+          pip install --quiet --disable-pip-version-check imageio-ffmpeg || echo "ffmpeg לא הותקן - בלי האטה"
 
       - name: הפקה והעלאה
         env:

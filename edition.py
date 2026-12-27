@@ -8,6 +8,8 @@
 import argparse
 import json
 import os
+import shutil
+import subprocess
 import sys
 import time
 from datetime import datetime, timedelta
@@ -37,10 +39,29 @@ def target_for(d, cfg, cal):
     return datetime(d.year, d.month, d.day, h, m), False
 
 
+def slow_down(path, tempo):
+    """מאט את ההקלטה בלי לשנות את גובה הקול. אם נכשל - נשארת ההקלטה המקורית."""
+    if not tempo or tempo == 1:
+        return path
+    try:
+        exe = shutil.which("ffmpeg")
+        if not exe:
+            import imageio_ffmpeg
+            exe = imageio_ffmpeg.get_ffmpeg_exe()
+        out = path[:-4] + "_slow.wav"
+        subprocess.run([exe, "-y", "-loglevel", "error", "-i", path, "-filter:a", f"atempo={tempo}", out], check=True)
+        os.replace(out, path[:-4] + ".wav")
+        return path[:-4] + ".wav"
+    except Exception as e:  # noqa: BLE001
+        warn("האטה נכשלה, משתמש בקצב המקורי:", e)
+        return path
+
+
 def make_voice(cfg, text, base):
     """Gemini (Charon), ואם נכשל - הקול של מיקרוסופט, כדי שהקו לא יישאר בלי עדכון."""
     try:
-        return voice_gemini.synth(edition.tts_text(text), base + ".wav", cfg["edition"]["voice"]), "Gemini"
+        path = voice_gemini.synth(edition.tts_text(text), base + ".wav", cfg["edition"]["voice"])
+        return slow_down(path, cfg["edition"].get("tempo")), "Gemini"
     except Exception as e:  # noqa: BLE001
         warn("Gemini נכשל, עובר לקול של מיקרוסופט:", e)
     v = cfg["voice"]
