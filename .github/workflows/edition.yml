@@ -5,6 +5,9 @@ on:
     - cron: "41 13-20 * * *"   # גיבוי בלבד; המפעיל הראשי הוא ticker.yml
   workflow_dispatch:
     inputs:
+      publish_tempo:
+        description: "שינוי קצב לקובץ המאושר (1 = בלי שינוי)"
+        default: "1"
       publish_run:
         description: "מספר ריצת בדיקה שאושרה - להעלות את הקובץ שלה לקו"
         default: ""
@@ -62,7 +65,7 @@ jobs:
           PYTHONIOENCODING: utf-8
         run: |
           if [ -n "${{ inputs.publish_run }}" ]; then
-            python edition.py --publish output/approved/last.wav
+            python edition.py --publish output/approved/last.wav --publish-tempo "${{ inputs.publish_tempo || '1' }}"
           elif [ "${{ inputs.check }}" = "true" ]; then
             python edition.py --check
           elif [ "${{ inputs.test }}" = "true" ]; then

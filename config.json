@@ -22,7 +22,7 @@
     "separate_line": true,
     "path": "/11",
     "voice": "Charon",
-    "tempo": 0.9,
+    "tempo": 0.95,
     "require_approval": true,
     "check_attempts": 3,
     "check_models": ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-flash-latest"],

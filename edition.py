@@ -131,6 +131,7 @@ def main():
     ap.add_argument("--check", action="store_true", help="בדיקת התחברות לקו, בלי להעלות")
     ap.add_argument("--now", help="לבדיקות: 2027-01-02T18:00")
     ap.add_argument("--publish", help="להעלות קובץ שאושר (בזמן המהדורה)")
+    ap.add_argument("--publish-tempo", type=float, help="להאיץ/להאט את הקובץ המאושר לפני ההעלאה")
     args = ap.parse_args()
     with open(os.path.join(HERE, "config.json"), encoding="utf-8") as f:
         cfg = json.load(f)
@@ -189,7 +190,7 @@ def main():
             sys.exit("הקובץ המאושר לא נמצא.")
         if target[0] - now > timedelta(minutes=40):
             sys.exit(f"מוקדם מדי - אפשר להעלות מ-40 דקות לפני {target[0]:%H:%M}.")
-        upload(cfg, cal, state, target, now, args.publish, "מאושר")
+        upload(cfg, cal, state, target, now, slow_down(args.publish, args.publish_tempo), "מאושר")
         return
     if not testing and ec.get("require_approval"):
         log("המהדורה ממתינה לאישור - לא מעלים אוטומטית.")
