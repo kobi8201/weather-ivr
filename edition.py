@@ -140,12 +140,6 @@ def main():
     # ימות משמיעה קודם את המספר הגבוה ביותר - מעלים כהודעה חדשה מעל מה שכבר יש (גם אם הועלה ידנית)
     name = ym.upload_next(folder, audio)
     log("עלה:", folder, name, engine)
-    cutoff = (target[0] - timedelta(days=cfg["yemot"].get("archive_days", 7))).date().isoformat()
-    mine = state.get("uploaded", [])
-    for day, old in mine:
-        if day < cutoff:
-            ym.delete(old)
-    state["uploaded"] = [u for u in mine if u[0] >= cutoff] + ([[now.date().isoformat(), name]] if name else [])
     state["last_date"] = now.date().isoformat()
     with open(STATE, "w", encoding="utf-8") as f:
         json.dump(state, f)
