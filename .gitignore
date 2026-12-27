@@ -2,3 +2,5 @@ output/*.mp3
 output/sample/
 output/*.tmp
 __pycache__/
+output/edition/*.wav
+output/edition/*.mp3

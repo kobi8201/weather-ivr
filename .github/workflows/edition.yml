@@ -1,0 +1,70 @@
+name: המהדורה היומית
+
+on:
+  schedule:
+    - cron: "41 13-20 * * *"   # גיבוי בלבד; המפעיל הראשי הוא ticker.yml
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "בדיקה: להפיק קובץ להאזנה בלי להעלות לקו"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: edition
+  cancel-in-progress: false
+
+jobs:
+  edition:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: קול גיבוי
+        run: pip install --quiet --disable-pip-version-check edge-tts || echo "edge-tts לא הותקן"
+
+      - name: הפקה והעלאה
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          YEMOT_NUMBER: ${{ secrets.YEMOT_NUMBER }}
+          YEMOT_PASSWORD: ${{ secrets.YEMOT_PASSWORD }}
+          PYTHONIOENCODING: utf-8
+        run: |
+          if [ "${{ inputs.test }}" = "true" ]; then
+            python edition.py --test
+          else
+            python edition.py
+          fi
+
+      - name: קובץ להאזנה
+        if: always() && inputs.test
+        uses: actions/upload-artifact@v4
+        with:
+          name: edition-sample
+          path: output/edition/
+          if-no-files-found: ignore
+
+      - name: שמירת מצב
+        if: always() && !inputs.test
+        run: |
+          [ -f output/edition_state.json ] || exit 0
+          git config user.name "weather-bot"
+          git config user.email "weather-bot@users.noreply.github.com"
+          git add output/edition_state.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "מהדורה יומית $(TZ=Asia/Jerusalem date '+%Y-%m-%d %H:%M')"
+          for i in 1 2 3; do
+            git pull --rebase --quiet && git push --quiet && exit 0
+            sleep 5
+          done
+          exit 1

@@ -386,6 +386,10 @@ def main():
         log("נכנסה שבת/חג בזמן ההפקה - לא מפרסמים.")
         return
 
+    # המהדורה היומית (edition.py) מחליפה את התחזית המלאה בשלוחה שלה - חוץ מיום שישי
+    ec = cfg.get("edition", {})
+    if ec.get("enabled") and heb_day(now.date()) != 5:
+        files.pop(ec.get("path"), None)
     all_ok = publish(cfg, files, state, stamp=now)
 
     # 6. שמירת מצב

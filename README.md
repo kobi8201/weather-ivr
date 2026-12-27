@@ -95,3 +95,13 @@ python tests/test_schedule.py                    # בדיקות לוח הזמנ�
 
 - נתונים: [Open-Meteo](https://open-meteo.com), על בסיס מודלים של ECMWF, NOAA, DWD, UKMO, Météo-France ו-ECCC. **השירות החינמי מיועד לשימוש לא-מסחרי.** לפני הכנסה מהקו (חסות או מנויים) צריך לעבור למנוי מסחרי.
 - קול: Phonikud (קוד פתוח, קול michael) עם ניקוד והטעמה מפורשים מ-wx/voice_pk.py - שם מתקנים מלעיל/מלרע ושווא נע. אם הוא נכשל, הגיבוי הוא edge-tts (הקול של Microsoft Edge). **לשימוש מסחרי** מומלץ לעבור ל-Azure Speech, עם אותו קול ובאופן מורשה.
+
+## המהדורה היומית (בקול Charon)
+
+`edition.py` + `.github/workflows/edition.yml`. כבויה עד ש-`edition.enabled` ב-config.json הוא `true`.
+
+1. להוסיף בגיטהאב סוד בשם `GEMINI_API_KEY` (מפתח מ-Google AI Studio).
+2. ניסיון בלי להעלות לקו: Actions, "המהדורה היומית", Run workflow, לסמן test, ולהוריד את edition-sample.
+3. אם ההקלטה תקינה - להפעיל `enabled`.
+
+ראשון-חמישי ב-19:00, ובמוצאי שבת וחג 102 דקות אחרי השקיעה. אם Gemini נכשל - עולה קול של מיקרוסופט.

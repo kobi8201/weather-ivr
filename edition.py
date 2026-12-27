@@ -1,0 +1,133 @@
+# -*- coding: utf-8 -*-
+"""המהדורה היומית.
+
+  python edition.py            הרצה רגילה (מפעיל אוטומטי): מעלה רק אם enabled ורק בזמן
+  python edition.py --test     מפיק טקסט וקול ל-output/edition, בלי להעלות
+  python edition.py --text     טקסט בלבד
+"""
+import argparse
+import json
+import os
+import sys
+import time
+from datetime import datetime, timedelta
+
+from run import OUT, azure_text, israel_now, make_audio_files, prune_archive
+from wx import edition, voice_gemini
+from wx.data import build_points, fetch_points, fetch_yomtov_dates
+from wx.schedule import HolyCalendar
+from wx.util import heb_day, log, warn
+from wx.yemot import Yemot
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+STATE = os.path.join(OUT, "edition_state.json")
+
+
+def target_for(d, cfg, cal):
+    """(זמן העלייה, האם מוצ"ש/חג) ליום d, או None כשאין מהדורה."""
+    ec = cfg["edition"]
+    if cal.is_holy_day(d):
+        if cal.is_holy_day(d + timedelta(days=1)):
+            return None
+        t = cal.sunset(d) + timedelta(minutes=ec["rabbeinu_tam_minutes"] + ec["after_rabbeinu_tam_minutes"])
+        return t.replace(second=0, microsecond=0), True
+    if heb_day(d) == 5 or cal.is_holy_day(d + timedelta(days=1)):
+        return None
+    h, m = map(int, ec["weekday_time"].split(":"))
+    return datetime(d.year, d.month, d.day, h, m), False
+
+
+def make_voice(cfg, text, base):
+    """Gemini (Charon), ואם נכשל - הקול של מיקרוסופט, כדי שהקו לא יישאר בלי עדכון."""
+    try:
+        return voice_gemini.synth(edition.tts_text(text), base + ".wav", cfg["edition"]["voice"]), "Gemini"
+    except Exception as e:  # noqa: BLE001
+        warn("Gemini נכשל, עובר לקול של מיקרוסופט:", e)
+    v = cfg["voice"]
+    ok = make_audio_files([("e", azure_text(text), base + ".mp3")], v["name"], v["rate"], v["pitch"])
+    return (base + ".mp3", "Microsoft") if ok else (None, None)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--test", action="store_true")
+    ap.add_argument("--text", action="store_true")
+    ap.add_argument("--now", help="לבדיקות: 2027-01-02T18:00")
+    args = ap.parse_args()
+    with open(os.path.join(HERE, "config.json"), encoding="utf-8") as f:
+        cfg = json.load(f)
+    ec = cfg["edition"]
+    testing = args.test or args.text
+    if not ec.get("enabled") and not testing:
+        log("המהדורה היומית כבויה (edition.enabled=false).")
+        return
+
+    city = next(c for m in cfg["city_menus"] for c in m["cities"] if c["name"] == "יְרוּשָׁלַיִם")
+    fc = fetch_points([city])
+    now = datetime.fromisoformat(args.now) if args.now else israel_now(fc[0].get("utc_offset_seconds", 7200))
+    jlm = build_points([city], fc)[0]
+    try:
+        yomtov = fetch_yomtov_dates(sorted({now.year, (now + timedelta(days=3)).year}))
+    except Exception as e:  # noqa: BLE001
+        warn("לא הצלחתי לבדוק חגים:", e)
+        with open(os.path.join(OUT, "state.json"), encoding="utf-8") as f:
+            yomtov = json.load(f).get("yomtov", [])
+    cal = HolyCalendar(jlm.sunset, yomtov, cfg["shabbat_guard"])
+
+    try:
+        with open(STATE, encoding="utf-8") as f:
+            state = json.load(f)
+    except (OSError, ValueError):
+        state = {}
+    target = target_for(now.date(), cfg, cal)
+    if not testing:
+        if not target or state.get("last_date") == now.date().isoformat():
+            log("אין מהדורה שמחכה.")
+            return
+        t = target[0]
+        # מתחילים עד 25 דקות לפני הזמן וממתינים; אחרי איחור של יותר מ-3 שעות מוותרים
+        if not (t - timedelta(minutes=25) <= now <= t + timedelta(hours=3)):
+            log(f"המהדורה הבאה ב-{t:%H:%M}.")
+            return
+    motzash = target[1] if target else heb_day(now.date()) == 6
+
+    text = edition.build(ec, edition.fetch(), now, motzash,
+                         edition.fetch_kinneret(now.date()) if motzash else None)
+    os.makedirs(os.path.join(OUT, "edition"), exist_ok=True)
+    with open(os.path.join(OUT, "edition", "last.txt"), "w", encoding="utf-8") as f:
+        f.write(text + "\n")
+    log(text)
+    if args.text:
+        return
+    audio, engine = make_voice(cfg, text, os.path.join(OUT, "edition", "last"))
+    if args.test:
+        log(f"בדיקה בלבד, לא הועלה. קול: {engine}, קובץ: {audio}")
+        sys.exit(0 if engine == "Gemini" else 1)
+    if not audio:
+        sys.exit("אין קול - לא מעלים, העדכון הקודם נשאר בקו.")
+
+    if now < target[0]:
+        wait = (target[0] - now).total_seconds()
+        log(f"ממתין {wait / 60:.0f} דקות עד {target[0]:%H:%M}")
+        time.sleep(wait)
+    if cal.blocked(max(now, target[0])):
+        log("שבת או חג - לא מעלים.")
+        return
+    ym = Yemot(os.environ["YEMOT_NUMBER"], os.environ["YEMOT_PASSWORD"])
+    ym.check_login()
+    folder = cfg["yemot"]["base"].rstrip("/") + ec["path"].rstrip("/")
+    ym.upload_audio(f"{folder}/000.wav", audio)
+    ym.delete(f"{folder}/000.tts")
+    log("עלה:", folder, engine)
+    state["last_date"] = now.date().isoformat()
+    with open(STATE, "w", encoding="utf-8") as f:
+        json.dump(state, f)
+    try:
+        ym.upload_audio(f"{folder}/{target[0]:%Y%m%d_%H%M}.wav", audio)
+        prune_archive(ym, folder, target[0], cfg["yemot"].get("archive_days", 7))
+    except Exception as e:  # noqa: BLE001
+        warn("שמירה בארכיון נכשלה:", e)
+
+
+if __name__ == "__main__":
+    main()

@@ -34,6 +34,7 @@ jobs:
             gh workflow run weather.yml -R "$REPO" --ref main && break
             sleep 10
           done
+          gh workflow run edition.yml -R "$REPO" --ref main || echo "המהדורה לא הופעלה הפעם"
 
       - name: הפעלת הטיק הבא
         if: always()

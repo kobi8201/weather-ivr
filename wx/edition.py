@@ -1,0 +1,260 @@
+# -*- coding: utf-8 -*-
+"""נוסח המהדורה היומית ("פינת מזג האוויר") - לפי התבנית שאושרה ב-27/12/2026.
+
+build(...) מחזיר טקסט בכתיב תקני. tts_text() מוסיף תיקוני הגייה לקול בלבד.
+"""
+import math
+from datetime import date, datetime, timedelta
+
+from .data import FORECAST
+from .util import heb_day, http_get_json, warn
+
+REGIONS = [("בירושלים", 31.77, 35.21), ("במרכז", 32.08, 34.78),
+           ("בצפון", 32.97, 35.50), ("בדרום", 31.25, 34.79)]
+KINNERET_URL = "https://data.gov.il/api/3/action/datastore_search"
+KINNERET_ID = "2de7b543-e13d-4e7e-b4c8-56071bc4d3c8"
+KINNERET_LOW_RED = -213.0
+
+DAY_NAMES = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"]
+
+# מספרים בנקבה (מעלות)
+F_UNITS = ["אֶפֶס", "אַחַת", "שְׁתַּיִם", "שָׁלוֹשׁ", "אַרְבַּע", "חָמֵשׁ", "שֵׁשׁ", "שֶׁבַע", "שְׁמוֹנֶה", "תֵּשַׁע", "עֶשֶׂר"]
+F_TEENS = ["עֶשְׂרֵה", "אַחַת עֶשְׂרֵה", "שְׁתֵּים עֶשְׂרֵה", "שְׁלוֹשׁ עֶשְׂרֵה", "אַרְבַּע עֶשְׂרֵה", "חֲמֵשׁ עֶשְׂרֵה",
+           "שֵׁשׁ עֶשְׂרֵה", "שְׁבַע עֶשְׂרֵה", "שְׁמוֹנֶה עֶשְׂרֵה", "תְּשַׁע עֶשְׂרֵה"]
+# מספרים בזכר (סנטימטרים)
+M_UNITS = ["אֶפֶס", "אֶחָד", "שְׁנַיִם", "שְׁלוֹשָׁה", "אַרְבָּעָה", "חֲמִשָּׁה", "שִׁשָּׁה", "שִׁבְעָה", "שְׁמוֹנָה", "תִּשְׁעָה", "עֲשָׂרָה"]
+M_TEENS = ["", "אַחַד עָשָׂר", "שְׁנֵים עָשָׂר", "שְׁלוֹשָׁה עָשָׂר", "אַרְבָּעָה עָשָׂר", "חֲמִשָּׁה עָשָׂר",
+           "שִׁשָּׁה עָשָׂר", "שִׁבְעָה עָשָׂר", "שְׁמוֹנָה עָשָׂר", "תִּשְׁעָה עָשָׂר"]
+TENS = ["", "", "עֶשְׂרִים", "שְׁלוֹשִׁים", "אַרְבָּעִים", "חֲמִישִּׁים", "שִׁשִּׁים", "שִׁבְעִים", "שְׁמוֹנִים", "תִּשְׁעִים"]
+
+
+def num(n, male=False):
+    if n < 0:
+        return "מינוס " + num(-n, male)
+    units, teens = (M_UNITS, M_TEENS) if male else (F_UNITS, F_TEENS)
+    if n <= 10:
+        return units[n]
+    if n < 20:
+        return teens[n - 10]
+    if n < 100:
+        t, u = divmod(n, 10)
+        if not u:
+            return TENS[t]
+        word = units[u]
+        return f"{TENS[t]} {prefix('ו', word)}"
+    if n < 200:
+        rest = n - 100
+        return "מֵאָה" + (" וְ" + num(rest, male) if rest else "")
+    return str(n)
+
+
+def prefix(letter, word):
+    """אות שימוש מנוקדת לפני מילה מנוקדת: לפני שווא - וּ / בִּ / לִ, אחרת בשווא."""
+    if word[1:3].find("\u05b0") >= 0:
+        return ("וּ" if letter == "ו" else letter + "\u05b4" + ("\u05bc" if letter == "ב" else "")) + word
+    return letter + "\u05b0" + ("\u05bc" if letter == "ב" else "") + word
+
+
+def rnd(x):
+    return int(math.floor(x + 0.5))
+
+
+def tts_text(text):
+    """תיקוני הגייה לקול Gemini שהמשתמש אישר - לא לתצוגה."""
+    return text.replace("עֶשְׂרֵה", "עֶשְׂרֵא").replace("עֶשְׂרִים", "עֶסְרִים")
+
+
+def fetch():
+    data = http_get_json(FORECAST, {
+        "latitude": ",".join(str(r[1]) for r in REGIONS),
+        "longitude": ",".join(str(r[2]) for r in REGIONS),
+        "timezone": "Asia/Jerusalem", "past_days": 7, "forecast_days": 9,
+        "daily": "temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,"
+                 "wind_gusts_10m_max,sunset",
+        "hourly": "temperature_2m,precipitation,cloud_cover",
+    })
+    if len(data) != len(REGIONS):
+        raise RuntimeError("חסרים אזורים בתחזית")
+    return data
+
+
+def fetch_kinneret(today):
+    """(תאריך, מפלס) מהמאגר הרשמי של רשות המים, או None אם אין נתון טרי."""
+    try:
+        rec = http_get_json(KINNERET_URL, {"resource_id": KINNERET_ID, "limit": 5}, tries=3)["result"]["records"]
+        best = max(rec, key=lambda r: r["Survey_Date"])
+        d = date.fromisoformat(best["Survey_Date"][:10])
+        if (today - d).days > 10:
+            return None
+        return d, float(best["Kinneret_Level"])
+    except Exception as e:  # noqa: BLE001
+        warn("אין נתון כנרת:", e)
+        return None
+
+
+def _day(data, d):
+    out = []
+    for loc in data:
+        dl = loc["daily"]
+        i = dl["time"].index(d.isoformat())
+        h = loc["hourly"]
+        parts = {}
+        for name, a, b in (("night", 0, 6), ("morning", 6, 12), ("noon", 12, 18), ("evening", 18, 24)):
+            parts[name] = sum((h["precipitation"][k] or 0) for k, t in enumerate(h["time"])
+                              if t.startswith(d.isoformat()) and a <= int(t[11:13]) < b)
+        mx, mn = dl["temperature_2m_max"][i], dl["temperature_2m_min"][i]
+        if mx is None or mn is None:
+            raise RuntimeError(f"חסרה טמפרטורה ל-{d}")
+        out.append({"max": mx, "min": mn, "avg": rnd((mx + mn) / 2),
+                    "mm": dl["precipitation_sum"][i] or 0, "prob": dl["precipitation_probability_max"][i] or 0,
+                    "gust": dl["wind_gusts_10m_max"][i] or 0, "parts": parts})
+    return out
+
+
+def feel(t):
+    for limit, word in ((5, "קר מאוד"), (10, "קר"), (17, "קריר"), (22, "נעים"), (26, "חמים"), (31, "חם")):
+        if t <= limit:
+            return word
+    return "חם מאוד"
+
+
+def _join(names):
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " ו" + names[-1]
+
+
+def day_sentence(vals, prev, n):
+    """(משמעותי?, משפטים שימושיים על היום). n = מספר היום ברשימה, לגיוון."""
+    names = [r[0] for r in REGIONS]
+    wet = [names[i] for i, v in enumerate(vals) if v["mm"] >= 1]
+    drip = [names[i] for i, v in enumerate(vals) if v["mm"] < 1 and v["prob"] >= 50]
+    gust = max(v["gust"] for v in vals)
+    mm = max(v["mm"] for v in vals)
+    hi = max(v["max"] for v in vals)
+    low_i = min(range(4), key=lambda i: vals[i]["min"])
+    avg = sum(v["avg"] for v in vals) / 4
+    change = avg - sum(v["avg"] for v in prev) / 4 if prev else 0
+    big = mm >= 10 or gust >= 65 or hi >= 35 or vals[low_i]["min"] <= 2
+    s = []
+    if wet:
+        parts = {k: sum(v["parts"][k] for v in vals) for k in ("night", "morning", "noon", "evening")}
+        first = next((k for k in ("night", "morning", "noon", "evening") if parts[k] >= 0.5), None)
+        when = {"night": "כבר מהלילה", "morning": "מהבוקר", "noon": "מהצהריים", "evening": "בערב"}.get(first, "")
+        kind = "גשם חזק" if mm >= 20 else "גשם"
+        s.append(f"{kind} {_join(wet)} {when}".strip() + ".")
+    elif drip:
+        s.append(f"ברוב הארץ יבש, {_join(drip)} ייתכן טפטוף.")
+    if gust >= 60:
+        s.append("רוחות חזקות מאוד, כדאי לחזק חפצים במרפסות." if gust >= 75 else "רוחות חזקות.")
+    if hi >= 33:
+        s.append("חם מאוד, הקפידו לשתות.")
+    if change <= -3:
+        s.append("מתקרר באופן ניכר.")
+    elif change >= 3:
+        s.append("מתחמם.")
+    if vals[low_i]["min"] <= 5:
+        low = rnd(vals[low_i]["min"])
+        s.append(f"בוקר קר, {names[low_i]} יורדים {prefix('ל', num(low))} מַעֲלוֹת, לבשו חם.")
+    if not s:
+        calm = [f"{feel(avg)} ויבש, נוח לסידורים בחוץ.", "בלי שינוי של ממש.", "יבש ויציב.",
+                f"ממשיך {feel(avg)} ויבש."]
+        s.append(calm[n % len(calm)])
+    return big, " ".join(s[:3])
+
+
+def temps_line(vals, first=False):
+    head = "הטמפרטורה הממוצעת: " if first else ""
+    deg = "מַעֲלָה אַחַת" if vals[0]["avg"] == 1 else f"{num(vals[0]['avg'])} מַעֲלוֹת"
+    return (f"{head}בירושלים {deg}, במרכז {num(vals[1]['avg'])}, "
+            f"בצפון {num(vals[2]['avg'])}, ובדרום {num(vals[3]['avg'])}.")
+
+
+def tonight_line(data, now):
+    start = now.replace(hour=21, minute=0, second=0, microsecond=0)
+    end = start + timedelta(hours=9)
+    temps, clouds, rain = [], [], [0, 0, 0, 0]
+    for r, loc in enumerate(data):
+        h = loc["hourly"]
+        for k, t in enumerate(h["time"]):
+            if start <= datetime.fromisoformat(t) <= end:
+                temps.append(h["temperature_2m"][k])
+                clouds.append(h["cloud_cover"][k] or 0)
+                rain[r] += h["precipitation"][k] or 0
+    avg = rnd(sum(temps) / len(temps))
+    cloud = sum(clouds) / len(clouds)
+    sky = "בהיר" if cloud < 25 else "מעונן חלקית" if cloud < 60 else "מעונן"
+    wet = [REGIONS[i][0] for i in range(4) if rain[i] >= 1]
+    tail = f"עם גשם {_join(wet)}" if wet else "ויבש"
+    return f"הלילה: {feel(avg)}, {sky} {tail}. הטמפרטורה הממוצעת בארץ {num(avg)} מַעֲלוֹת."
+
+
+def week_summary(data, now):
+    days = [_day(data, now.date() - timedelta(days=k)) for k in range(6, -1, -1)]
+    total = [sum(d[i]["mm"] for d in days) for i in range(4)]
+    peak = max(v["max"] for d in days for v in d)
+    wet = [REGIONS[i][0] for i in range(4) if total[i] >= 5]
+    s = f"שבוע גשום, בעיקר {_join(wet)}." if wet else "שבוע יבש."
+    if peak >= 33 or (now.month in (12, 1, 2) and peak >= 25):
+        s += f" היה חם מהרגיל, עד {num(rnd(peak))} מַעֲלוֹת."
+    return "ולסיכום השבוע שחלף: " + s
+
+
+def kinneret_line(k):
+    if not k:
+        return ""
+    d, level = k
+    diff = rnd((level - KINNERET_LOW_RED) * 100)
+    day = DAY_NAMES[heb_day(d)]
+    when = "שבת" if day == "שבת" else f"יום {day}"
+    m, cm = divmod(abs(diff), 100)
+    size = []
+    if m:
+        size.append("מֶטֶר" if m == 1 else "שְׁנֵי מֶטְרִים" if m == 2 else f"{num(m, male=True)} מֶטְרִים")
+    if cm:
+        size.append("סַנְטִימֶטֶר אֶחָד" if cm == 1 else f"{num(cm, male=True)} סַנְטִימֶטְרִים")
+    gap = " וְ".join(size)
+    if diff < 0:
+        state = f"נמוך {prefix('ב', gap)} מהקו האדום התחתון. יהי רצון לגשמי ברכה."
+    elif diff == 0:
+        state = "עומד בדיוק על הקו האדום התחתון."
+    else:
+        state = f"גבוה {prefix('ב', gap)} מהקו האדום התחתון."
+    return f"ומה בַּכִּנֶּרֶת? נכון ל{when}, המפלס {state}"
+
+
+def special_events(cfg, days):
+    """אירועים שהוגדרו ב-config (ליקויים, שאלה ומטר וכו') שחלים בשבוע הקרוב."""
+    iso = {d.isoformat() for d in days}
+    return [e["text"] for e in cfg.get("events", []) if e.get("date") in iso]
+
+
+def build(cfg, data, now, motzash, kinneret=None):
+    """cfg = config['edition']. מחזיר את טקסט המהדורה (פסקאות)."""
+    greet = "ערב טוב לכל חברי הקו הביטחוני" + (" וְשָׁבוּעַ טוֹב." if motzash else ".")
+    out = [f"{greet} אנחנו כאן בפינת מזג האוויר מבית הקו הביטחוני של יראי השם, עם התחזית לשבוע הקרוב."]
+    until = cfg.get("announcement_until")
+    if cfg.get("announcement") and until and now.date().isoformat() <= until:
+        out.append(cfg["announcement"])
+    out.append(tonight_line(data, now))
+
+    days = [now.date() + timedelta(days=k) for k in range(1, 8)]
+    prev = _day(data, now.date())
+    for n, d in enumerate(days):
+        vals = _day(data, d)
+        wd = DAY_NAMES[heb_day(d)]
+        label = wd if wd == "שבת" else f"יום {wd}"
+        if n == 0:
+            label = f"מחר, {label}"
+        big, sentence = day_sentence(vals, prev, n)
+        out.append(f"{'שימו לב, ' if big else ''}{label}: {sentence} {temps_line(vals, n == 0)}")
+        prev = vals
+
+    events = special_events(cfg, days)
+    if events:
+        out.append(" ".join(events))
+    if motzash:
+        out.append(week_summary(data, now))
+        k = kinneret_line(kinneret)
+        if k:
+            out.append(k)
+    out.append("שבוע טוב ובשורות טובות." if motzash else "ערב טוב ובשורות טובות.")
+    return "\n\n".join(out)
