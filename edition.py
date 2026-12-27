@@ -113,7 +113,14 @@ def main():
     if cal.blocked(max(now, target[0])):
         log("שבת או חג - לא מעלים.")
         return
-    ym = Yemot(os.environ["YEMOT_NUMBER"], os.environ["YEMOT_PASSWORD"])
+    # קו נפרד: בלי נפילה לקו הראשי, כדי שלא יעלה בטעות למקום הלא נכון
+    prefix = "EDITION_" if ec.get("separate_line") else ""
+    number, password = os.environ.get(prefix + "YEMOT_NUMBER"), os.environ.get(prefix + "YEMOT_PASSWORD")
+    if not number or not password:
+        sys.exit(f"חסרים {prefix}YEMOT_NUMBER / {prefix}YEMOT_PASSWORD")
+    if not ec.get("path"):
+        sys.exit("לא הוגדרה שלוחה (edition.path) - לא מעלים")
+    ym = Yemot(number, password)
     ym.check_login()
     folder = cfg["yemot"]["base"].rstrip("/") + ec["path"].rstrip("/")
     ym.upload_audio(f"{folder}/000.wav", audio)

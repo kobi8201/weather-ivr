@@ -38,6 +38,8 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           YEMOT_NUMBER: ${{ secrets.YEMOT_NUMBER }}
           YEMOT_PASSWORD: ${{ secrets.YEMOT_PASSWORD }}
+          EDITION_YEMOT_NUMBER: ${{ secrets.EDITION_YEMOT_NUMBER }}
+          EDITION_YEMOT_PASSWORD: ${{ secrets.EDITION_YEMOT_PASSWORD }}
           PYTHONIOENCODING: utf-8
         run: |
           if [ "${{ inputs.test }}" = "true" ]; then

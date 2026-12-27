@@ -17,7 +17,9 @@
   "edition": {
     "_comment": "המהדורה היומית בקול Charon. enabled=false - כבוי, הקו עובד כרגיל. כשמופעל: ראשון-חמישי ב-weekday_time, ובמוצאי שבת/חג אחרי רבנו תם. היא מחליפה את התחזית המלאה בשלוחה path (חוץ מיום שישי). events = ליקויים ודברים מיוחדים: תאריך וטקסט.",
     "enabled": false,
-    "path": "/10",
+    "_line": "separate_line=true - המהדורה עולה למערכת אחרת (סודות EDITION_YEMOT_NUMBER / EDITION_YEMOT_PASSWORD) והקו הקיים לא משתנה. path = מספר השלוחה במערכת הזו",
+    "separate_line": true,
+    "path": "",
     "voice": "Charon",
     "weekday_time": "19:00",
     "rabbeinu_tam_minutes": 72,

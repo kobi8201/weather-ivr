@@ -388,7 +388,7 @@ def main():
 
     # המהדורה היומית (edition.py) מחליפה את התחזית המלאה בשלוחה שלה - חוץ מיום שישי
     ec = cfg.get("edition", {})
-    if ec.get("enabled") and heb_day(now.date()) != 5:
+    if ec.get("enabled") and not ec.get("separate_line") and heb_day(now.date()) != 5:
         files.pop(ec.get("path"), None)
     all_ok = publish(cfg, files, state, stamp=now)
 
