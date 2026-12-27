@@ -33,3 +33,7 @@ assert edition.quote_for(cold, dry, even) in edition.TURN
 assert edition.quote_for(wet, dry, even) in edition.RAIN
 assert edition.quote_for(wet, dry, even + timedelta(days=1)) is None
 print("ציטוטים תקינים")
+from wx import checker
+a = '{"takes":[{"take":1,"errors":[{"time":"0:01"}]},{"take":2,"errors":[]},{"take":3,"errors":[]}],"best":3}'
+assert checker.parse("```json\n" + a + "\n```", 3)[1] == 2
+print("בחירת גרסה תקינה")

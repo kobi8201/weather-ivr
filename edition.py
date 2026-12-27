@@ -93,45 +93,68 @@ def pace(path, text, sec_per_letter):
 def one_take(cfg, text, path):
     ec = cfg["edition"]
     path = trim_pauses(voice_gemini.synth(edition.tts_text(text), path, ec["voice"]), ec.get("max_pause"))
-    path = pace(path, text, ec.get("sec_per_letter"))
+    return pace(path, text, ec.get("sec_per_letter"))
+
+
+def small_copy(path):
+    """עותק mp3 קטן לבודק, כדי ששלוש גרסאות ייכנסו בבקשה אחת. אם נכשל - נשלח המקור."""
     try:
-        errors = checker.check(path, text, ec.get("check_models", []), edition.spoken_numbers(text))
+        exe = shutil.which("ffmpeg")
+        if not exe:
+            import imageio_ffmpeg
+            exe = imageio_ffmpeg.get_ffmpeg_exe()
+        out = path[:-4] + "_check.mp3"
+        subprocess.run([exe, "-y", "-loglevel", "error", "-i", path, "-b:a", "96k", out], check=True)
+        return out
     except Exception as e:  # noqa: BLE001
-        warn("אין בדיקת הגייה:", e)
-        errors = None
-    return path, errors
+        warn("אין עותק קטן:", e)
+        return path
 
 
 def gemini_take(cfg, text, base):
-    """מפיק כמה גרסאות במקביל, בודק כל אחת, ושומר את הטובה ביותר. הנוסח לא משתנה."""
-    ec, takes, failed = cfg["edition"], [], None
+    """מפיק כמה גרסאות, הבודק של Gemini שומע את כולן ובוחר את הטובה ביותר. הנוסח לא משתנה."""
+    ec, best, failed = cfg["edition"], None, None
     for r in range(ec.get("check_rounds", 2)):
+        paths = []
         with ThreadPoolExecutor(ec.get("takes", 3)) as pool:
             jobs = [pool.submit(one_take, cfg, text, f"{base}{r}{k}.wav") for k in range(ec.get("takes", 3))]
             for job in jobs:
                 try:
-                    takes.append(job.result())
-                    log(f"גרסה {len(takes)}: {checker.report(takes[-1][1])}")
+                    paths.append(job.result())
                 except Exception as e:  # noqa: BLE001
                     failed = e
                     warn("הפקה נכשלה:", e)
-        if any(e is not None and not e for _, e in takes) or (takes and all(e is None for _, e in takes)):
+        if not paths:
+            continue
+        try:
+            errors, k, model = checker.choose([small_copy(p) for p in paths], text, ec.get("check_models", []))
+        except Exception as e:  # noqa: BLE001
+            warn("אין בדיקת הגייה:", e)
+            best = best or (paths[0], None)
             break
-    if not takes:
-        raise failed
-    best = min(takes, key=lambda t: 999 if t[1] is None else len(t[1]))
-    os.replace(best[0], base + ".wav")
+        for i, err in enumerate(errors):
+            log(f"גרסה {i + 1}: {checker.report(err)}")
+        log(f"נבחרה גרסה {k + 1} ({os.path.basename(paths[k])}), בודק: {model}")
+        if best is None or best[1] is None or len(errors[k]) < len(best[1]):
+            best = (paths[k], errors[k])
+        if len(best[1]) <= ec.get("good_enough", 1):
+            break
+    if not best:
+        raise failed or RuntimeError("לא הופקה אף גרסה")
+    shutil.copy(best[0], base + ".wav")
     with open(os.path.join(os.path.dirname(base), "check.txt"), "w", encoding="utf-8") as f:
-        f.write(checker.report(best[1]) + "\n")
+        f.write(f"נבחר: {os.path.basename(best[0])}\n{checker.report(best[1])}\n")
     return base + ".wav"
 
 
 def make_voice(cfg, text, base):
-    """Gemini (Charon), ואם נכשל - הקול של מיקרוסופט, כדי שהקו לא יישאר בלי עדכון."""
+    """רק הקול שאושר (Charon). קול גיבוי של מיקרוסופט - רק אם fallback_voice=true."""
     try:
         return gemini_take(cfg, text, base), "Gemini"
     except Exception as e:  # noqa: BLE001
-        warn("Gemini נכשל, עובר לקול של מיקרוסופט:", e)
+        warn("Gemini נכשל:", e)
+    if not cfg["edition"].get("fallback_voice"):
+        return None, None
     v = cfg["voice"]
     ok = make_audio_files([("e", azure_text(text), base + ".mp3")], v["name"], v["rate"], v["pitch"])
     return (base + ".mp3", "Microsoft") if ok else (None, None)
@@ -217,8 +240,8 @@ def main():
             log("אין מהדורה שמחכה.")
             return
         t = target[0]
-        # מתחילים עד 25 דקות לפני הזמן וממתינים; אחרי איחור של יותר מ-3 שעות מוותרים
-        if not (t - timedelta(minutes=25) <= now <= t + timedelta(hours=3)):
+        # מתחילים עד 40 דקות לפני הזמן וממתינים; אחרי איחור של יותר מ-3 שעות מוותרים
+        if not (t - timedelta(minutes=40) <= now <= t + timedelta(hours=3)):
             log(f"המהדורה הבאה ב-{t:%H:%M}.")
             return
     if args.publish:
@@ -232,7 +255,7 @@ def main():
             sys.exit(f"מוקדם מדי - אפשר להעלות מ-40 דקות לפני {target[0]:%H:%M}.")
         upload(cfg, cal, state, target, now, slow_down(args.publish, args.publish_tempo), "מאושר")
         return
-    if not testing and ec.get("require_approval"):
+    if not testing and (ec.get("require_approval") or now.date().isoformat() < ec.get("auto_from", "")):
         log("המהדורה ממתינה לאישור - לא מעלים אוטומטית.")
         return
     motzash = target[1] if target else heb_day(now.date()) == 6
