@@ -262,7 +262,7 @@ def kinneret_line(k):
     d, level = k
     diff = rnd((level - KINNERET_LOW_RED) * 100)
     day = DAY_NAMES[heb_day(d)]
-    when = "שבת" if day == "שבת" else f"יום {day}"
+    when = "יום שבת קודש" if day == "שבת" else f"יום {day}"
     m, cm = divmod(abs(diff), 100)
     size = []
     if m:
@@ -301,7 +301,7 @@ def build(cfg, data, now, motzash, kinneret=None):
     for n, d in enumerate(days):
         vals = _day(data, d)
         wd = DAY_NAMES[heb_day(d)]
-        label = wd if wd == "שבת" else f"יום {wd}"
+        label = "יום שבת קודש" if wd == "שבת" else f"יום {wd}"
         if n == 0:
             label = f"מחר, {label}"
         big, sentence = day_sentence(vals, prev, n, now.date())

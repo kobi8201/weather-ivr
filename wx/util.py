@@ -74,15 +74,15 @@ def heb_day(d):
 
 
 def day_name(d):
-    """'יוֹם שְׁלִישִׁי' / 'שַׁבָּת'"""
+    """'יוֹם שְׁלִישִׁי' / 'יוֹם שַׁבַּת קוֹדֶשׁ'"""
     i = heb_day(d)
-    return "שַׁבָּת" if i == 6 else f"יוֹם {DAY_NAMES[i]}"
+    return "יוֹם שַׁבַּת קוֹדֶשׁ" if i == 6 else f"יוֹם {DAY_NAMES[i]}"
 
 
 def day_label(d):
-    """'בְּיוֹם שְׁלִישִׁי' / 'בְּשַׁבָּת'"""
+    """'בְּיוֹם שְׁלִישִׁי' / 'בְּיוֹם שַׁבַּת קוֹדֶשׁ'"""
     i = heb_day(d)
-    return "בְּשַׁבָּת" if i == 6 else f"בְּיוֹם {DAY_NAMES[i]}"
+    return "בְּיוֹם שַׁבַּת קוֹדֶשׁ" if i == 6 else f"בְּיוֹם {DAY_NAMES[i]}"
 
 
 def num(x):

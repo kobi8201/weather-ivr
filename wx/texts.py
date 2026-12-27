@@ -168,8 +168,8 @@ def city_windows(p, now):
         add("הַיּוֹם", "בַּבֹּקֶר", "הַבֹּקֶר", at(today, 7), at(today, 11))
         add("הַיּוֹם", "בַּצָּהֳרַיִם וְלִקְרַאת שַׁבָּת", "לִקְרַאת שַׁבָּת", at(today, 11), ss)
         add("שַׁבָּת", "בְּלֵיל שַׁבָּת", "בְּלֵיל שַׁבָּת", ss, at(today, 23, 59))
-        add("שַׁבָּת", "בַּבֹּקֶר", "בְּשַׁבָּת בַּבֹּקֶר", at(sat, 7), at(sat, 12))
-        add("שַׁבָּת", "אַחַר הַצָּהֳרַיִם", "בְּשַׁבָּת אַחַר הַצָּהֳרַיִם", at(sat, 12), ss2)
+        add("שַׁבָּת", "בַּבֹּקֶר", "בְּיוֹם שַׁבַּת קוֹדֶשׁ בַּבֹּקֶר", at(sat, 7), at(sat, 12))
+        add("שַׁבָּת", "אַחַר הַצָּהֳרַיִם", "בְּיוֹם שַׁבַּת קוֹדֶשׁ אַחַר הַצָּהֳרַיִם", at(sat, 12), ss2)
         add("שַׁבָּת", "בְּמוֹצָאֵי שַׁבָּת", "בְּמוֹצָאֵי שַׁבָּת", ss2, ss2 + timedelta(hours=3))
         return out, [today + timedelta(days=k) for k in range(2, 8)]
 
@@ -232,7 +232,7 @@ def city_text(p, now, th):
             if g == "מָחָר":
                 buf = [f"מָחָר, {day_name(now.date() + timedelta(days=1))}:"]
             elif g == "שַׁבָּת":
-                buf = ["וּבְשַׁבָּת:"]
+                buf = ["וּבְיוֹם שַׁבַּת קוֹדֶשׁ:"]
         buf.append(f"{short}, {window_phrase(w, th)}.")
     if buf:
         L.append(" ".join(buf))
@@ -389,7 +389,7 @@ def national_text(regions, now, th, alerts):
             L.append(("בְּלֵיל שַׁבָּת: " if friday_morning else "בַּלַּיְלָה: ") + n)
         o = day_overview(regions, tmr, th)
         if o:
-            L.append(f"{'בְּשַׁבָּת' if friday_morning else 'מָחָר, ' + day_name(tmr)}: {o}")
+            L.append(f"{'בְּיוֹם שַׁבַּת קוֹדֶשׁ' if friday_morning else 'מָחָר, ' + day_name(tmr)}: {o}")
         later = [today + timedelta(days=2)]
     else:
         n = night_text(regions, now.replace(minute=0, second=0, microsecond=0), th)
@@ -479,8 +479,8 @@ def shabbat_section(cities_by_name, shabbat_cities, today, th):
     wins = [
         ("בְּעֶרֶב שַׁבָּת, בִּשְׁעוֹת הַהֲכָנָה", at(fri, 11), ss_f, "max"),
         ("בְּלֵיל שַׁבָּת", ss_f, at(fri, 23, 59), "min"),
-        ("בְּשַׁבָּת בַּבֹּקֶר", at(sat, 7), at(sat, 12), "max"),
-        ("בְּשַׁבָּת אַחַר הַצָּהֳרַיִם", at(sat, 12), ss_s, "max"),
+        ("בְּיוֹם שַׁבַּת קוֹדֶשׁ בַּבֹּקֶר", at(sat, 7), at(sat, 12), "max"),
+        ("בְּיוֹם שַׁבַּת קוֹדֶשׁ אַחַר הַצָּהֳרַיִם", at(sat, 12), ss_s, "max"),
         ("בְּמוֹצָאֵי שַׁבָּת", ss_s, ss_s + timedelta(hours=3), "min"),
     ]
     L = ["לִקְרַאת שַׁבָּת."]
@@ -754,7 +754,7 @@ def full_week_text(regions, cities, cfg, now, th, alerts):
     # מחר - מפורט
     o = day_overview(regions, tmr, th)
     if o:
-        L.append(f"{'בְּשַׁבָּת' if heb_day(tmr) == 6 else 'מָחָר, ' + day_name(tmr)}: {o}")
+        L.append(f"{'בְּיוֹם שַׁבַּת קוֹדֶשׁ' if heb_day(tmr) == 6 else 'מָחָר, ' + day_name(tmr)}: {o}")
 
     # ושאר השבוע, יום אחר יום
     last = 6 if now.hour < 12 else 7
