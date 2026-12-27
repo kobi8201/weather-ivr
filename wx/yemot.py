@@ -63,10 +63,30 @@ class Yemot:
             return []
         return [f.get("name", "") for f in j.get("files", [])]
 
-    def dir_names(self, path):
-        """כמו list_files, אבל כישלון נזרק - כדי לא לדרוס קבצים קיימים בטעות."""
-        j = retry(lambda: self._form("GetIVR2Dir", {"path": path}), tries=3, what=f"רשימת {path}")
-        return [f.get("name", "") for f in j.get("files", [])]
+    def newest(self, path, count=8):
+        """הגדרות השלוחה והקבצים שעודכנו אחרונים."""
+        return retry(lambda: self._form("GetIVR2Dir", {"path": path, "orderBy": "mtime", "orderDir": "desc",
+                                                       "filesLimit": count}), tries=3, what=f"רשימת {path}")
+
+    def upload_next(self, folder, file_path):
+        """מעלה כהודעה חדשה: ימות נותנת את המספר הבא (מספור אוטומטי). מחזיר את נתיב הקובץ שנוצר."""
+        with open(file_path, "rb") as f:
+            data = f.read()
+
+        def go():
+            boundary = "----wx" + os.urandom(8).hex()
+            crlf = "\r\n"
+            body = b""
+            for k, val in (("token", self.token), ("path", folder), ("convertAudio", "1"), ("autoNumbering", "true")):
+                body += f'--{boundary}{crlf}Content-Disposition: form-data; name="{k}"{crlf}{crlf}{val}{crlf}'.encode()
+            ext, mime = ("wav", "audio/wav") if file_path.endswith(".wav") else ("mp3", "audio/mpeg")
+            body += (f'--{boundary}{crlf}Content-Disposition: form-data; name="file"; filename="a.{ext}"{crlf}'
+                     f"Content-Type: {mime}{crlf}{crlf}").encode() + data + crlf.encode()
+            body += f"--{boundary}--{crlf}".encode()
+            return self._check(http_post(API + "UploadFile", body,
+                                         {"Content-Type": f"multipart/form-data; boundary={boundary}"}))
+
+        return retry(go, tries=2, what=f"העלאה ל-{folder}").get("path")
 
     def delete(self, path):
         """מחיקה שקטה: אם הקובץ לא קיים זה בסדר."""

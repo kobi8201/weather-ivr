@@ -8,7 +8,6 @@
 import argparse
 import json
 import os
-import re
 import sys
 import time
 from datetime import datetime, timedelta
@@ -38,12 +37,6 @@ def target_for(d, cfg, cal):
     return datetime(d.year, d.month, d.day, h, m), False
 
 
-def next_name(names):
-    """שם ההודעה הבאה בשלוחה: המספר הגבוה ביותר + 1."""
-    nums = [int(m.group(1)) for n in names if (m := re.match(r"^(\d{3})\.(wav|tts|mp3)$", n))]
-    return f"{max(nums, default=-1) + 1:03d}.wav"
-
-
 def make_voice(cfg, text, base):
     """Gemini (Charon), ואם נכשל - הקול של מיקרוסופט, כדי שהקו לא יישאר בלי עדכון."""
     try:
@@ -70,8 +63,10 @@ def main():
         ym = Yemot(os.environ["EDITION_YEMOT_NUMBER"], os.environ["EDITION_YEMOT_PASSWORD"])
         ym.check_login()
         folder = cfg["yemot"]["base"].rstrip("/") + ec["path"].rstrip("/")
-        names = ym.dir_names(folder)
-        log("בדיקת קו תקינה.", folder, "קבצים:", sorted(names), "הבא:", next_name(names))
+        j = ym.newest(folder)
+        log("בדיקת קו תקינה.", folder, "סוג:", (j.get("extIni") or {}).get("type"))
+        for x in j.get("files", [])[:8]:
+            log("  ", x.get("name"), x.get("mtime"))
         return
     if not ec.get("enabled") and not testing:
         log("המהדורה היומית כבויה (edition.enabled=false).")
@@ -143,15 +138,14 @@ def main():
     ym.check_login()
     folder = cfg["yemot"]["base"].rstrip("/") + ec["path"].rstrip("/")
     # ימות משמיעה קודם את המספר הגבוה ביותר - מעלים כהודעה חדשה מעל מה שכבר יש (גם אם הועלה ידנית)
-    name = next_name(ym.dir_names(folder))
-    ym.upload_audio(f"{folder}/{name}", audio)
+    name = ym.upload_next(folder, audio)
     log("עלה:", folder, name, engine)
     cutoff = (target[0] - timedelta(days=cfg["yemot"].get("archive_days", 7))).date().isoformat()
     mine = state.get("uploaded", [])
     for day, old in mine:
         if day < cutoff:
-            ym.delete(f"{folder}/{old}")
-    state["uploaded"] = [u for u in mine if u[0] >= cutoff] + [[now.date().isoformat(), name]]
+            ym.delete(old)
+    state["uploaded"] = [u for u in mine if u[0] >= cutoff] + ([[now.date().isoformat(), name]] if name else [])
     state["last_date"] = now.date().isoformat()
     with open(STATE, "w", encoding="utf-8") as f:
         json.dump(state, f)
