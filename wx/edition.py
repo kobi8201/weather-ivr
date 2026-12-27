@@ -81,6 +81,24 @@ CLOSE_WEEKDAY = ["ערב טוב ובשורות טובות.", "ערב טוב, ו�
 CLOSE_MOTZASH = ["שבוע טוב ובשורות טובות.", "שבוע טוב ומבורך.", "שיהיה שבוע טוב ובשורות טובות."]
 
 
+# משפטים ברוח תורנית - מדי פעם בלבד, ולכל היותר אחד במהדורה
+TURN = ["בְּחָכְמָה מְשַׁנֶּה עִתִּים וּמַחֲלִיף אֶת הַזְּמַנִּים."]
+RAIN = ["אָמְרוּ חֲכָמִים: גָּדוֹל יוֹם הַגְּשָׁמִים מִתְּחִיַּת הַמֵּתִים.", "וְנָתַתִּי גִשְׁמֵיכֶם בְּעִתָּם."]
+
+
+def quote_for(vals, prev, today):
+    """משפט ליום של מעבר חד (חם-קר) או של גשם גדול; None ברוב הימים."""
+    if today.toordinal() % 2:
+        return None
+    wet = sum(v["mm"] >= 5 for v in vals)
+    if wet >= 2 or max(v["mm"] for v in vals) >= 20:
+        return pick(RAIN, today, today.day // 2)
+    change = sum(v["avg"] - p["avg"] for v, p in zip(vals, prev)) / 4
+    if abs(change) >= 3:
+        return pick(TURN, today)
+    return None
+
+
 def tts_text(text):
     """תיקוני הגייה לקול Gemini שהמשתמש אישר - לא לתצוגה."""
     return text.replace("עֶשְׂרֵה", "עֶשְׂרֵא").replace("עֶשְׂרִים", "עֶסְרִים")
@@ -258,6 +276,7 @@ def build(cfg, data, now, motzash, kinneret=None):
 
     days = [now.date() + timedelta(days=k) for k in range(1, 8)]
     prev = _day(data, now.date())
+    quoted = False
     for n, d in enumerate(days):
         vals = _day(data, d)
         wd = DAY_NAMES[heb_day(d)]
@@ -265,6 +284,9 @@ def build(cfg, data, now, motzash, kinneret=None):
         if n == 0:
             label = f"מחר, {label}"
         big, sentence = day_sentence(vals, prev, n, now.date())
+        quote = None if quoted else quote_for(vals, prev, now.date())
+        if quote:
+            sentence, quoted = f"{sentence} {quote}", True
         out.append(f"{'שימו לב, ' if big else ''}{label}: {sentence} {temps_line(vals, now.date(), n == 0)}")
         prev = vals
 

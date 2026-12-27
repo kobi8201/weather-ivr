@@ -24,3 +24,12 @@ assert "עֶשְׂרֵה" not in edition.tts_text(edition.num(13))
 assert "שִׁשִּׁים וּשְׁנַיִם סַנְטִימֶטְרִים" in edition.kinneret_line((date(2026, 12, 24), -213.62))
 assert "נכון ליום חמישי" in edition.kinneret_line((date(2026, 12, 24), -213.62))
 print("תקין")
+dry = [{"avg": 15, "mm": 0}] * 4
+cold = [{"avg": 10, "mm": 0}] * 4
+wet = [{"avg": 15, "mm": 25}] * 4
+even = date.fromordinal(739000)
+assert edition.quote_for(dry, dry, even) is None
+assert edition.quote_for(cold, dry, even) in edition.TURN
+assert edition.quote_for(wet, dry, even) in edition.RAIN
+assert edition.quote_for(wet, dry, even + timedelta(days=1)) is None
+print("ציטוטים תקינים")
