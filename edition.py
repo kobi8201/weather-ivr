@@ -10,6 +10,8 @@ import json
 import os
 import shutil
 import subprocess
+import wave
+from concurrent.futures import ThreadPoolExecutor
 import sys
 import time
 from datetime import datetime, timedelta
@@ -57,29 +59,48 @@ def slow_down(path, tempo):
         return path
 
 
-def gemini_take(cfg, text, base):
-    """מפיק ובודק. אם הבודק מוצא טעויות מפיק שוב (בלי לשנות את הנוסח) ושומר את הניסיון הטוב ביותר."""
+def pace(path, text, sec_per_letter):
+    """קצב דיבור קבוע: כל הפקה יוצאת במהירות אחרת, ולכן מיישרים לפי מספר האותיות."""
+    if not sec_per_letter:
+        return path
+    with wave.open(path) as w:
+        bps = w.getframerate() * w.getnchannels() * w.getsampwidth()
+    seconds = (os.path.getsize(path) - 44) / bps
+    letters = sum("א" <= ch <= "ת" for ch in text)
+    tempo = max(0.8, min(1.3, seconds / (letters * sec_per_letter)))
+    log(f"אורך מקורי {seconds:.0f} שניות, קצב x{tempo:.3f}, אורך סופי {seconds / tempo:.0f}")
+    return slow_down(path, round(tempo, 3))
+
+
+def one_take(cfg, text, path):
     ec = cfg["edition"]
-    best = None
-    for k in range(ec.get("check_attempts", 3)):
-        try:
-            path = voice_gemini.synth(edition.tts_text(text), f"{base}{k}.wav", ec["voice"])
-        except Exception as e:  # noqa: BLE001
-            if best:
-                warn("ניסיון נוסף נכשל:", e)
-                break
-            raise
-        path = slow_down(path, ec.get("tempo"))
-        try:
-            errors = checker.check(path, text, ec.get("check_models", []))
-        except Exception as e:  # noqa: BLE001
-            warn("אין בדיקת הגייה:", e)
-            errors = None
-        log(f"ניסיון {k + 1}: {checker.report(errors)}")
-        if best is None or (errors is not None and (best[1] is None or len(errors) < len(best[1]))):
-            best = (path, errors)
-        if not errors:
+    path = pace(voice_gemini.synth(edition.tts_text(text), path, ec["voice"]), text, ec.get("sec_per_letter"))
+    try:
+        errors = checker.check(path, text, ec.get("check_models", []), edition.spoken_numbers(text))
+    except Exception as e:  # noqa: BLE001
+        warn("אין בדיקת הגייה:", e)
+        errors = None
+    return path, errors
+
+
+def gemini_take(cfg, text, base):
+    """מפיק כמה גרסאות במקביל, בודק כל אחת, ושומר את הטובה ביותר. הנוסח לא משתנה."""
+    ec, takes, failed = cfg["edition"], [], None
+    for r in range(ec.get("check_rounds", 2)):
+        with ThreadPoolExecutor(ec.get("takes", 3)) as pool:
+            jobs = [pool.submit(one_take, cfg, text, f"{base}{r}{k}.wav") for k in range(ec.get("takes", 3))]
+            for job in jobs:
+                try:
+                    takes.append(job.result())
+                    log(f"גרסה {len(takes)}: {checker.report(takes[-1][1])}")
+                except Exception as e:  # noqa: BLE001
+                    failed = e
+                    warn("הפקה נכשלה:", e)
+        if any(e is not None and not e for _, e in takes) or (takes and all(e is None for _, e in takes)):
             break
+    if not takes:
+        raise failed
+    best = min(takes, key=lambda t: 999 if t[1] is None else len(t[1]))
     os.replace(best[0], base + ".wav")
     with open(os.path.join(os.path.dirname(base), "check.txt"), "w", encoding="utf-8") as f:
         f.write(checker.report(best[1]) + "\n")

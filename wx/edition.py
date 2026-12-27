@@ -4,6 +4,7 @@
 build(...) מחזיר טקסט בכתיב תקני. tts_text() מוסיף תיקוני הגייה לקול בלבד.
 """
 import math
+import re
 from datetime import date, datetime, timedelta
 
 from .data import FORECAST
@@ -64,8 +65,6 @@ def pick(options, today, salt=0):
     return options[(today.toordinal() + salt) % len(options)]
 
 
-OPENINGS = ["עם התחזית לשבוע הקרוב.", "והרי התחזית לשבוע הקרוב.", "ולפניכם התחזית לשבוע הקרוב.",
-            "עם מה שצפוי לנו בשבוע הקרוב."]
 TONIGHT = ["הלילה", "ובלילה הקרוב", "נתחיל בלילה הקרוב", "ומה צפוי הלילה"]
 AVERAGE = ["הטמפרטורה הממוצעת", "ובטמפרטורות, בממוצע", "הטמפרטורות בממוצע", "ומבחינת הטמפרטורה"]
 WINDY = ["רוחות חזקות.", "ינשבו רוחות חזקות.", "צפויות רוחות חזקות."]
@@ -97,6 +96,19 @@ def quote_for(vals, prev, today):
     if abs(change) >= 3:
         return pick(TURN, today)
     return None
+
+
+def spoken_numbers(text):
+    """כל המספרים בטקסט לפי הסדר: (ערך, זכר?). לבדיקת ההקלטה."""
+    table = {}
+    for v in range(199, -1, -1):
+        for male in (True, False):
+            for w in {num(v, male), prefix("ל", num(v, male)), prefix("ב", num(v, male))}:
+                table[w] = (v, male)
+    table["מַעֲלָה אַחַת"] = (1, False)
+    rx = re.compile("(?<![א-ת\u05b0-\u05c7])(" + "|".join(re.escape(w) for w in sorted(table, key=len, reverse=True))
+                    + ")(?![א-ת\u05b0-\u05c7])")
+    return [table[m.group(1)] for m in rx.finditer(text)]
 
 
 def tts_text(text):
@@ -268,8 +280,8 @@ def special_events(cfg, days):
 def build(cfg, data, now, motzash, kinneret=None):
     """cfg = config['edition']. מחזיר את טקסט המהדורה (פסקאות)."""
     today = "מוצאי שבת" if motzash else "יום " + DAY_NAMES[heb_day(now.date())]
-    greet = "ערב טוב לכל חברי הקו הביטחוני" + (" וְשָׁבוּעַ טוֹב." if motzash else ".") + f" היום {today}."
-    out = [f"{greet} אנחנו כאן בפינת מזג האוויר מבית הקו הביטחוני של יראי השם, {pick(OPENINGS, now.date())}"]
+    greet = "ערב טוב לכל חברי הקו הביטחוני של יראי השם" + (" וְשָׁבוּעַ טוֹב." if motzash else ".") + f" היום {today}."
+    out = [f"{greet} אנחנו כאן עם תחזית מזג האוויר לשבוע הקרוב."]
     until = cfg.get("announcement_until")
     if cfg.get("announcement") and until and now.date().isoformat() <= until:
         out.append(cfg["announcement"])
