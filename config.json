@@ -27,7 +27,7 @@
     "require_approval": false,
     "auto_from": "2026-12-29",
     "fallback_voice": false,
-    "good_enough": 1,
+    "good_enough": 0,
     "takes": 3,
     "check_rounds": 2,
     "check_models": ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash", "gemini-2.5-flash"],

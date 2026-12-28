@@ -37,3 +37,9 @@ from wx import checker
 a = '{"takes":[{"take":1,"errors":[{"time":"0:01"}]},{"take":2,"errors":[]},{"take":3,"errors":[]}],"best":3}'
 assert checker.parse("```json\n" + a + "\n```", 3)[1] == 2
 print("בחירת גרסה תקינה")
+from wx import ear
+want = "בירושלים אַחַת עֶשְׂרֵה מַעֲלוֹת, במרכז חֲמֵשׁ עֶשְׂרֵה, בצפון עֶשֶׂר, ובדרום שְׁתֵּים עֶשְׂרֵה."
+assert ear.compare(want, "בירושלים אחת עשרה מעלות, במרכז חמש עשרה, בצפון עשר ובדרום שתים עשרה.") == []
+assert len(ear.compare(want, "בירושלים אחת עשר מעלות, במרכז חמש עשרה, בצפון עשר ובדרום שתים עשרה.")) == 1
+assert ear.compare(want, "בירושלים אחת עשרה מעלות, במרכז חמש עשרה.")  # דילוג
+print("בדיקת מספרים תקינה")

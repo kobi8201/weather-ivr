@@ -13,7 +13,7 @@ from .voice_gemini import URL
 PROMPT = """You are a strict Hebrew diction editor. You get {n} takes (in order: take 1 to take {n}) of the same
 Hebrew weather broadcast, then the intended text (vowel points show the intended pronunciation).
 Listen to every take fully. For each take report only clear errors you actually hear: any number not in the
-feminine form (esre, never asar) or distorted; swallowed or blurred consonants (especially khet heard as he,
+feminine form (esre, never asar or eser; listen closely to "ahat esre") or distorted; swallowed or blurred consonants (especially khet heard as he,
 e.g. "habit'honi" instead of "habitkhoni"); wrong vowel or stress; skipped or added words.
 Do not report style, speed or acceptable colloquial speech. Already approved, never report: "yirei hashem",
 the voice, the wording. Then choose the clearest and most natural take.

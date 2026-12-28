@@ -44,8 +44,14 @@ jobs:
         with:
           python-version: "3.12"
 
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: hf-ear-v1
+
       - name: קול גיבוי
         run: |
+          pip install --quiet --disable-pip-version-check numpy faster-whisper || echo "בדיקת המספרים והקול לא הותקנה"
           pip install --quiet --disable-pip-version-check edge-tts || echo "edge-tts לא הותקן"
           pip install --quiet --disable-pip-version-check imageio-ffmpeg || echo "ffmpeg לא הותקן - בלי האטה"
 

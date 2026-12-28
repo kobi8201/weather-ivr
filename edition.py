@@ -17,7 +17,7 @@ import time
 from datetime import datetime, timedelta
 
 from run import OUT, azure_text, israel_now, make_audio_files
-from wx import checker, edition, voice_gemini
+from wx import checker, ear, edition, voice_gemini
 from wx import util
 from wx.special import fetch_special_days
 from wx.data import build_points, fetch_points, fetch_yomtov_dates
@@ -115,7 +115,7 @@ def small_copy(path):
 
 def gemini_take(cfg, text, base):
     """מפיק כמה גרסאות, הבודק של Gemini שומע את כולן ובוחר את הטובה ביותר. הנוסח לא משתנה."""
-    ec, best, failed = cfg["edition"], None, None
+    ec, best, failed, began = cfg["edition"], None, None, time.time()
     for r in range(ec.get("check_rounds", 2)):
         paths = []
         with ThreadPoolExecutor(ec.get("takes", 3)) as pool:
@@ -132,8 +132,10 @@ def gemini_take(cfg, text, base):
             errors, k, model = checker.choose([small_copy(p) for p in paths], text, ec.get("check_models", []))
         except Exception as e:  # noqa: BLE001
             warn("אין בדיקת הגייה:", e)
-            best = best or (paths[0], None)
-            break
+            errors, k, model = [[] for _ in paths], 0, "בלי Gemini"
+        # בדיקה שנייה, עצמאית: קול יציב ומספרים. ההאזנה איטית, ולכן רק ב-20 הדקות הראשונות
+        errors = [err + ear.check(p, text, time.time() - began < 1200) for p, err in zip(paths, errors)]
+        k = min(range(len(paths)), key=lambda i: (len(errors[i]), i != k))
         for i, err in enumerate(errors):
             log(f"גרסה {i + 1}: {checker.report(err)}")
         log(f"נבחרה גרסה {k + 1} ({os.path.basename(paths[k])}), בודק: {model}")
