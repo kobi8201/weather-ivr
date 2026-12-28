@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """כלים משותפים: רשת עם ניסיונות חוזרים, מילים מנוקדות, מספרים וזמנים."""
+from datetime import timedelta
 import json
 import sys
 import time
@@ -81,6 +82,23 @@ def special(d):
     """', פורים' אם יש ביום הזה משהו מיוחד, אחרת ''. לכותרות של יום בתחזית."""
     name = SPECIAL.get(d.isoformat())
     return f", {name}" if name else ""
+
+
+# ימים שלא מתחילים בשקיעה (צומות שמתחילים בעלות השחר) או שאין להם "ליל" (ערבי חג)
+_NO_NIGHT = ("צוֹם", "תַּעֲנִית", "עֶרֶב")
+
+
+def night_special(d):
+    """היום העברי מתחיל בשקיעה: שם המועד של הלילה שמתחיל בערב של התאריך d (כלומר של d+1), או ''."""
+    names = SPECIAL.get((d + timedelta(days=1)).isoformat(), "")
+    return ", ".join(n for n in names.split(", ")
+                     if n and (n == "צוֹם תִּשְׁעָה בְּאָב" or not n.startswith(_NO_NIGHT))).replace("צוֹם תִּשְׁעָה", "תִּשְׁעָה")
+
+
+def leil(d):
+    """', לֵיל ראש חודש ...' לכותרות של ערב ולילה."""
+    name = night_special(d)
+    return f", לֵיל {name}" if name else ""
 
 
 def day_name(d):

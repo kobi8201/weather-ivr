@@ -8,7 +8,7 @@ import re
 from datetime import date, datetime, timedelta
 
 from .data import FORECAST
-from .util import special, heb_day, http_get_json, warn
+from .util import leil, special, heb_day, http_get_json, warn
 
 REGIONS = [("בירושלים", 31.77, 35.21), ("במרכז", 32.08, 34.78),
            ("בצפון", 32.97, 35.50), ("בדרום", 31.25, 34.79)]
@@ -242,7 +242,7 @@ def tonight_line(data, now):
     sky = "בהיר" if cloud < 25 else "מעונן חלקית" if cloud < 60 else "מעונן"
     wet = [REGIONS[i][0] for i in range(4) if rain[i] >= 1]
     tail = f"עם גשם {_join(wet)}" if wet else "ויבש"
-    return f"{pick(TONIGHT, now.date())}: {feel(avg)}, {sky} {tail}. הטמפרטורה הממוצעת בארץ {num(avg)} מַעֲלוֹת."
+    return f"{pick(TONIGHT, now.date())}{leil(now.date())}: {feel(avg)}, {sky} {tail}. הטמפרטורה הממוצעת בארץ {num(avg)} מַעֲלוֹת."
 
 
 def week_summary(data, now):
@@ -288,7 +288,7 @@ def special_events(cfg, days):
 def build(cfg, data, now, motzash, kinneret=None):
     """cfg = config['edition']. מחזיר את טקסט המהדורה (פסקאות)."""
     today = "מוצאי שבת קודש" if motzash else "יום " + DAY_NAMES[heb_day(now.date())]
-    greet = "ערב טוב לכל חברי הקו הביטחוני של יראי השם" + (" וְשָׁבוּעַ טוֹב." if motzash else ".") + f" היום {today}{special(now.date())}."
+    greet = "ערב טוב לכל חברי הקו הביטחוני של יראי השם" + (" וְשָׁבוּעַ טוֹב." if motzash else ".") + f" היום {today}."
     out = [f"{greet} אנחנו כאן עם תחזית מזג האוויר לשבוע הקרוב."]
     until = cfg.get("announcement_until")
     if cfg.get("announcement") and until and now.date().isoformat() <= until:

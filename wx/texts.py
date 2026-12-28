@@ -4,7 +4,7 @@ import statistics
 from datetime import timedelta
 
 from .data import at
-from .util import (special, DEG, KMH, MM, PERCENT, UNTIL, clock, day_label, day_name, heb_day, join_places, num,
+from .util import (special, leil, night_special, DEG, KMH, MM, PERCENT, UNTIL, clock, day_label, day_name, heb_day, join_places, num,
                    trange, with_vav)
 
 LINE_NAME = "הַקַּו שֶׁל הַחַזַּאי אַקְלִימוֹס"
@@ -223,8 +223,8 @@ def city_text(p, now, th):
     if not wins:
         raise RuntimeError(f"אין נתונים שעתיים ל{p.name}")
     L = [f"הַתַּחֲזִית {bet(p.name)} לַשָּׁבוּעַ הַקָּרוֹב. {update_header(now)}.", bottom_line(wins, th)]
-    group, buf = None, []
-    for (g, short, _, _, _), w in wins:
+    group, buf, said = None, [], set()
+    for (g, short, _, start, _), w in wins:
         if g != group:
             if buf:
                 L.append(" ".join(buf))
@@ -233,7 +233,12 @@ def city_text(p, now, th):
                 buf = [f"מָחָר, {day_name(now.date() + timedelta(days=1))}{special(now.date() + timedelta(days=1))}:"]
             elif g == "שַׁבָּת":
                 buf = [f"וּבְיוֹם שַׁבַּת קוֹדֶשׁ{special(now.date() + timedelta(days=1))}:"]
-        buf.append(f"{short}, {window_phrase(w, th)}.")
+        label = short
+        eve = start.date() - timedelta(days=1) if start.hour < 5 else start.date()
+        if (start.hour >= 16 or start.hour < 5) and eve not in said and night_special(eve):
+            said.add(eve)
+            label += f", {night_special(eve)}" if "לֵיל" in short else leil(eve)
+        buf.append(f"{label}, {window_phrase(w, th)}.")
     if buf:
         L.append(" ".join(buf))
     later = [d for d in later_days if p.idx(d) is not None]
@@ -386,7 +391,7 @@ def national_text(regions, now, th, alerts):
             L.append(f"הַיּוֹם: {o}")
         n = night_text(regions, at(today, 19), th)
         if n:
-            L.append(("בְּלֵיל שַׁבַּת קוֹדֶשׁ: " if friday_morning else "בַּלַּיְלָה: ") + n)
+            L.append((f"בְּלֵיל שַׁבַּת קוֹדֶשׁ{special(tmr)}: " if friday_morning else f"בַּלַּיְלָה{leil(today)}: ") + n)
         o = day_overview(regions, tmr, th)
         if o:
             L.append(f"{'בְּיוֹם שַׁבַּת קוֹדֶשׁ' if friday_morning else 'מָחָר, ' + day_name(tmr)}{special(tmr)}: {o}")
@@ -485,6 +490,10 @@ def shabbat_section(cities_by_name, shabbat_cities, today, th):
     ]
     L = ["לִקְרַאת שַׁבַּת קוֹדֶשׁ."]
     for label, s, e, kind in wins:
+        if label.startswith("בְּלֵיל"):
+            label += special(sat)
+        elif label.startswith("בְּמוֹצָאֵי"):
+            label += leil(sat)
         stats = [(p, p.window(s, e)) for p in pts]
         stats = [(p, w) for p, w in stats if w]
         if not stats:
@@ -745,11 +754,11 @@ def full_week_text(regions, cities, cfg, now, th, alerts):
             L.append(f"הַיּוֹם, {day_name(today)}{special(today)}: {o}")
         n = night_text(regions, max(now, at(today, 19)), th)
         if n:
-            L.append(("בְּלֵיל שַׁבַּת קוֹדֶשׁ: " if friday_morning else "בַּלַּיְלָה: ") + n)
+            L.append((f"בְּלֵיל שַׁבַּת קוֹדֶשׁ{special(tmr)}: " if friday_morning else f"בַּלַּיְלָה{leil(today)}: ") + n)
     else:
         n = night_text(regions, now.replace(minute=0, second=0, microsecond=0), th)
         if n:
-            L.append(("בְּהֶמְשֵׁךְ הַיּוֹם וּבַלַּיְלָה: " if now.hour < 16 else "הָעֶרֶב וְהַלַּיְלָה: ") + n)
+            L.append(("בְּהֶמְשֵׁךְ הַיּוֹם וּבַלַּיְלָה" if now.hour < 16 else "הָעֶרֶב וְהַלַּיְלָה") + leil(today) + ": " + n)
 
     # מחר - מפורט
     o = day_overview(regions, tmr, th)
