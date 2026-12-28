@@ -245,12 +245,30 @@ def tonight_line(data, now):
     return f"{pick(TONIGHT, now.date())}{leil(now.date())}: {feel(avg)}, {sky} {tail}. הטמפרטורה הממוצעת בארץ {num(avg)} מַעֲלוֹת."
 
 
+def mm_words(n):
+    """כמות גשם במילימטרים, בזכר."""
+    if n == 1:
+        return "מִילִימֶטֶר אֶחָד"
+    if n == 2:
+        return "שְׁנֵי מִילִימֶטְרִים"
+    head = []
+    if n >= 200:
+        hundreds = ["מָאתַיִם", "שְׁלוֹשׁ מֵאוֹת", "אַרְבַּע מֵאוֹת", "חֲמֵשׁ מֵאוֹת", "שֵׁשׁ מֵאוֹת"]
+        head, n = [hundreds[min(n // 100, 6) - 2]], n % 100
+    if n:
+        head.append(("וְ" if head else "") + num(n, male=True))
+    return " ".join(head) + " מִילִימֶטְרִים"
+
+
 def week_summary(data, now):
     days = [_day(data, now.date() - timedelta(days=k)) for k in range(6, -1, -1)]
     total = [sum(d[i]["mm"] for d in days) for i in range(4)]
     peak = max(v["max"] for d in days for v in d)
     wet = [REGIONS[i][0] for i in range(4) if total[i] >= 5]
     s = f"שבוע גשום, בעיקר {_join(wet)}." if wet else "שבוע יבש."
+    amounts = [f"{REGIONS[i][0]} {mm_words(rnd(total[i]))}" for i in range(4) if rnd(total[i]) >= 1]
+    if amounts:
+        s += f" כמות הגשם שירדה השבוע, בערך: {', '.join(amounts)}."
     if peak >= 33 or (now.month in (12, 1, 2) and peak >= 25):
         s += f" היה חם מהרגיל, עד {num(rnd(peak))} מַעֲלוֹת."
     return "ולסיכום השבוע שחלף: " + s
@@ -320,4 +338,32 @@ def build(cfg, data, now, motzash, kinneret=None):
         if k:
             out.append(k)
     out.append(pick(CLOSE_MOTZASH if motzash else CLOSE_WEEKDAY, now.date()))
+    return "\n\n".join(out)
+
+
+def build_holy(cfg, data, now, holy, yomtov):
+    """מהדורה קצרה לשישי ולערב חג: רק ימי השבת והחג עצמם. holy = רשימת הימים, yomtov = תאריכי החגים."""
+    shabbat = any(heb_day(d) == 6 for d in holy)
+    chag = any(d.isoformat() in yomtov for d in holy)
+    what = "לשבת ולחג" if shabbat and chag else "לחג" if chag else "לשבת"
+    out = [f"בוקר טוב לכל חברי הקו הביטחוני של יראי השם. היום יום {DAY_NAMES[heb_day(now.date())]}. "
+           f"אנחנו כאן עם תחזית מזג האוויר {what}."]
+    night = "ליל שבת" if heb_day(holy[0]) == 6 else "ליל החג"
+    out.append(f"{night}: {tonight_line(data, now).split(': ', 1)[1]}")
+    prev = _day(data, now.date())
+    quoted = False
+    for n, d in enumerate(holy):
+        vals = _day(data, d)
+        label = "יום שבת קודש" if heb_day(d) == 6 else f"יום {DAY_NAMES[heb_day(d)]}"
+        big, sentence = day_sentence(vals, prev, 4 + n % 2, now.date())  # משפטי רגיעה שמתאימים לשבת
+        quote = None if quoted else quote_for(vals, prev, now.date())
+        if quote:
+            sentence, quoted = f"{sentence} {quote}", True
+        out.append(f"{'שימו לב, ' if big else ''}{label}{special(d)}: {sentence} {temps_line(vals, now.date(), n == 0)}")
+        prev = vals
+    events = special_events(cfg, holy)
+    if events:
+        out.append(" ".join(events))
+    close = "שבת שלום וְחַג שָׂמֵחַ" if shabbat and chag else "חג שמח" if chag else "שבת שלום"
+    out.append(f"{close} ובשורות טובות.")
     return "\n\n".join(out)

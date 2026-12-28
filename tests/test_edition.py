@@ -14,9 +14,9 @@ cfg = json.load(open(os.path.join(os.path.dirname(__file__), "..", "config.json"
 sunset = lambda d: datetime(d.year, d.month, d.day, 16, 45)
 cal = HolyCalendar(sunset, ["2027-04-22"], cfg["shabbat_guard"])
 assert runner.target_for(date(2026, 12, 27), cfg, cal) == (datetime(2026, 12, 27, 19, 0), False)
-assert runner.target_for(date(2027, 1, 1), cfg, cal) is None          # שישי
+assert runner.target_for(date(2027, 1, 1), cfg, cal) == (datetime(2027, 1, 1, 8, 0), False)  # שישי
 assert runner.target_for(date(2027, 1, 2), cfg, cal) == (datetime(2027, 1, 2, 18, 27), True)
-assert runner.target_for(date(2027, 4, 21), cfg, cal) is None         # ערב חג
+assert runner.target_for(date(2027, 4, 21), cfg, cal) == (datetime(2027, 4, 21, 8, 0), False)  # ערב חג
 assert runner.target_for(date(2027, 4, 22), cfg, cal)[1] is True      # צאת חג
 assert edition.num(13) == "שְׁלוֹשׁ עֶשְׂרֵה" and edition.num(62, male=True) == "שִׁשִּׁים וּשְׁנַיִם"
 assert edition.num(22) == "עֶשְׂרִים וּשְׁתַּיִם"
@@ -46,3 +46,22 @@ print("בדיקת מספרים תקינה")
 assert ear.word_changes("יום ראשון רגוע. יום שני גשם.", "יום ראשון רגוע. תודה. יום שני גשם.")
 assert not ear.word_changes("יום שני: לִבְשׁוּ חם.", "יום שני, לבשו חם")
 print("בדיקת מילים מיותרות תקינה")
+assert edition.mm_words(12) == "שְׁנֵים עָשָׂר מִילִימֶטְרִים" and edition.mm_words(1) == "מִילִימֶטֶר אֶחָד"
+
+
+def fake(days):
+    hours = [f"{d}T{h:02d}:00" for d in days for h in range(24)]
+    return [{"daily": {"time": days, "temperature_2m_max": [18] * len(days), "temperature_2m_min": [10] * len(days),
+                       "precipitation_sum": [2] * len(days), "precipitation_probability_max": [80] * len(days),
+                       "wind_gusts_10m_max": [20] * len(days)},
+             "hourly": {"time": hours, "temperature_2m": [12] * len(hours), "precipitation": [0] * len(hours),
+                        "cloud_cover": [10] * len(hours)}}] * 4
+
+
+now = datetime(2027, 1, 1, 7, 30)
+data = fake([(now.date() + timedelta(days=k)).isoformat() for k in range(-6, 3)])
+short = edition.build_holy(cfg["edition"], data, now, [date(2027, 1, 2)], set())
+assert "תחזית מזג האוויר לשבת." in short and "ליל שבת:" in short and "יום ראשון" not in short
+assert short.endswith("שבת שלום ובשורות טובות.")
+assert "בירושלים אַרְבָּעָה עָשָׂר מִילִימֶטְרִים" in edition.week_summary(data, now)
+print("מהדורה קצרה וגשם תקינים")

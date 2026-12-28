@@ -37,8 +37,9 @@ def target_for(d, cfg, cal):
             return None
         t = cal.sunset(d) + timedelta(minutes=ec["rabbeinu_tam_minutes"] + ec["after_rabbeinu_tam_minutes"])
         return t.replace(second=0, microsecond=0), True
-    if heb_day(d) == 5 or cal.is_holy_day(d + timedelta(days=1)):
-        return None
+    if cal.is_holy_day(d + timedelta(days=1)):  # שישי וערב חג: מהדורה קצרה בבוקר
+        h, m = map(int, ec["erev_time"].split(":"))
+        return datetime(d.year, d.month, d.day, h, m), False
     h, m = map(int, ec["weekday_time"].split(":"))
     return datetime(d.year, d.month, d.day, h, m), False
 
@@ -268,8 +269,15 @@ def main():
         return
     motzash = target[1] if target else heb_day(now.date()) == 6
 
-    text = edition.build(ec, edition.fetch(), now, motzash,
-                         edition.fetch_kinneret(now.date()) if motzash else None)
+    holy, d = [], now.date() + timedelta(days=1)
+    while not cal.is_holy_day(now.date()) and cal.is_holy_day(d):
+        holy.append(d)
+        d += timedelta(days=1)
+    if holy:
+        text = edition.build_holy(ec, edition.fetch(), now, holy, cal.yomtov)
+    else:
+        text = edition.build(ec, edition.fetch(), now, motzash,
+                             edition.fetch_kinneret(now.date()) if motzash else None)
     os.makedirs(os.path.join(OUT, "edition"), exist_ok=True)
     with open(os.path.join(OUT, "edition", "last.txt"), "w", encoding="utf-8") as f:
         f.write(text + "\n")
