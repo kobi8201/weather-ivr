@@ -72,11 +72,24 @@ def check(path, text, listen=True):
         warn("בדיקת יציבות הקול לא רצה:", e)
     if listen:
         try:
-            out += compare(text, transcribe(path))
+            heard = transcribe(path)
+            out += compare(text, heard) + word_changes(text, heard)
         except Exception as e:  # noqa: BLE001
             warn("בדיקת המספרים לא רצה:", e)
     else:  # שלא תנצח גרסה רק מפני שלא האזינו לה
         out.append({"time": "-", "heard": "המספרים לא נבדקו (אין זמן)", "expected": "בדיקה"})
+    return out
+
+
+def word_changes(text, heard):
+    """מילים שנוספו (למשל "תודה" באמצע) או קטע שדולג. מילה שנשמעה אחרת לא נספרת - זו לרוב טעות תמלול."""
+    a, b = (re.findall("[א-ת]+", NIKUD.sub("", t)) for t in (text, heard))
+    out = []
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if op == "insert":
+            out.append({"time": "?", "heard": "נוסף: " + " ".join(b[j1:j2]), "expected": "בלי זה"})
+        elif op == "delete" and i2 - i1 > 1:
+            out.append({"time": "?", "heard": "חסר", "expected": " ".join(a[i1:i2])})
     return out
 
 
