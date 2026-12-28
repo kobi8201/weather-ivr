@@ -8,7 +8,7 @@ import re
 from datetime import date, datetime, timedelta
 
 from .data import FORECAST
-from .util import heb_day, http_get_json, warn
+from .util import special, heb_day, http_get_json, warn
 
 REGIONS = [("בירושלים", 31.77, 35.21), ("במרכז", 32.08, 34.78),
            ("בצפון", 32.97, 35.50), ("בדרום", 31.25, 34.79)]
@@ -287,8 +287,8 @@ def special_events(cfg, days):
 
 def build(cfg, data, now, motzash, kinneret=None):
     """cfg = config['edition']. מחזיר את טקסט המהדורה (פסקאות)."""
-    today = "מוצאי שבת" if motzash else "יום " + DAY_NAMES[heb_day(now.date())]
-    greet = "ערב טוב לכל חברי הקו הביטחוני של יראי השם" + (" וְשָׁבוּעַ טוֹב." if motzash else ".") + f" היום {today}."
+    today = "מוצאי שבת קודש" if motzash else "יום " + DAY_NAMES[heb_day(now.date())]
+    greet = "ערב טוב לכל חברי הקו הביטחוני של יראי השם" + (" וְשָׁבוּעַ טוֹב." if motzash else ".") + f" היום {today}{special(now.date())}."
     out = [f"{greet} אנחנו כאן עם תחזית מזג האוויר לשבוע הקרוב."]
     until = cfg.get("announcement_until")
     if cfg.get("announcement") and until and now.date().isoformat() <= until:
@@ -308,7 +308,7 @@ def build(cfg, data, now, motzash, kinneret=None):
         quote = None if quoted else quote_for(vals, prev, now.date())
         if quote:
             sentence, quoted = f"{sentence} {quote}", True
-        out.append(f"{'שימו לב, ' if big else ''}{label}: {sentence} {temps_line(vals, now.date(), n == 0)}")
+        out.append(f"{'שימו לב, ' if big else ''}{label}{special(d)}: {sentence} {temps_line(vals, now.date(), n == 0)}")
         prev = vals
 
     events = special_events(cfg, days)

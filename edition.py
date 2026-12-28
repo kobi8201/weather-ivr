@@ -18,6 +18,8 @@ from datetime import datetime, timedelta
 
 from run import OUT, azure_text, israel_now, make_audio_files
 from wx import checker, edition, voice_gemini
+from wx import util
+from wx.special import fetch_special_days
 from wx.data import build_points, fetch_points, fetch_yomtov_dates
 from wx.schedule import HolyCalendar
 from wx.util import heb_day, log, warn
@@ -225,6 +227,10 @@ def main():
         with open(os.path.join(OUT, "state.json"), encoding="utf-8") as f:
             yomtov = json.load(f).get("yomtov", [])
     cal = HolyCalendar(jlm.sunset, yomtov, cfg["shabbat_guard"])
+    try:
+        util.SPECIAL.update(fetch_special_days(sorted({now.year, (now + timedelta(days=8)).year})))
+    except Exception as e:  # noqa: BLE001
+        warn("לא הצלחתי לטעון ימים מיוחדים:", e)
 
     try:
         with open(STATE, encoding="utf-8") as f:

@@ -4,7 +4,7 @@ import statistics
 from datetime import timedelta
 
 from .data import at
-from .util import (DEG, KMH, MM, PERCENT, UNTIL, clock, day_label, day_name, heb_day, join_places, num,
+from .util import (special, DEG, KMH, MM, PERCENT, UNTIL, clock, day_label, day_name, heb_day, join_places, num,
                    trange, with_vav)
 
 LINE_NAME = "הַקַּו שֶׁל הַחַזַּאי אַקְלִימוֹס"
@@ -58,7 +58,7 @@ def day_from(d, today):
 
 def update_header(now):
     if heb_day(now.date()) == 6 and now.hour >= 17:
-        when = "מִמּוֹצָאֵי שַׁבָּת"
+        when = "מִמּוֹצָאֵי שַׁבַּת קוֹדֶשׁ"
     else:
         when = "מִ" + day_name(now.date()).replace("יוֹם", "יּוֹם", 1)
     return f"עִדְכּוּן {when}, {clock(now)}"
@@ -166,11 +166,11 @@ def city_windows(p, now):
         sat = tmr
         ss2 = p.sunset(sat)
         add("הַיּוֹם", "בַּבֹּקֶר", "הַבֹּקֶר", at(today, 7), at(today, 11))
-        add("הַיּוֹם", "בַּצָּהֳרַיִם וְלִקְרַאת שַׁבָּת", "לִקְרַאת שַׁבָּת", at(today, 11), ss)
-        add("שַׁבָּת", "בְּלֵיל שַׁבָּת", "בְּלֵיל שַׁבָּת", ss, at(today, 23, 59))
-        add("שַׁבָּת", "בַּבֹּקֶר", "בְּיוֹם שַׁבַּת קוֹדֶשׁ בַּבֹּקֶר", at(sat, 7), at(sat, 12))
+        add("הַיּוֹם", "בַּצָּהֳרַיִם וְלִקְרַאת שַׁבַּת קוֹדֶשׁ", "לִקְרַאת שַׁבַּת קוֹדֶשׁ", at(today, 11), ss)
+        add("שַׁבָּת", "בְּלֵיל שַׁבַּת קוֹדֶשׁ", "בְּלֵיל שַׁבַּת קוֹדֶשׁ", ss, at(today, 23, 59))
+        add("שַׁבָּת", "בַּבֹּקֶר", "בְּבֹקֶר יוֹם שַׁבַּת קוֹדֶשׁ", at(sat, 7), at(sat, 12))
         add("שַׁבָּת", "אַחַר הַצָּהֳרַיִם", "בְּיוֹם שַׁבַּת קוֹדֶשׁ אַחַר הַצָּהֳרַיִם", at(sat, 12), ss2)
-        add("שַׁבָּת", "בְּמוֹצָאֵי שַׁבָּת", "בְּמוֹצָאֵי שַׁבָּת", ss2, ss2 + timedelta(hours=3))
+        add("שַׁבָּת", "בְּמוֹצָאֵי שַׁבַּת קוֹדֶשׁ", "בְּמוֹצָאֵי שַׁבַּת קוֹדֶשׁ", ss2, ss2 + timedelta(hours=3))
         return out, [today + timedelta(days=k) for k in range(2, 8)]
 
     if now.hour < 12:
@@ -230,9 +230,9 @@ def city_text(p, now, th):
                 L.append(" ".join(buf))
             group, buf = g, [f"{g}:"] if g not in ("הַיּוֹם", "הָעֶרֶב וְהַלַּיְלָה") else []
             if g == "מָחָר":
-                buf = [f"מָחָר, {day_name(now.date() + timedelta(days=1))}:"]
+                buf = [f"מָחָר, {day_name(now.date() + timedelta(days=1))}{special(now.date() + timedelta(days=1))}:"]
             elif g == "שַׁבָּת":
-                buf = ["וּבְיוֹם שַׁבַּת קוֹדֶשׁ:"]
+                buf = [f"וּבְיוֹם שַׁבַּת קוֹדֶשׁ{special(now.date() + timedelta(days=1))}:"]
         buf.append(f"{short}, {window_phrase(w, th)}.")
     if buf:
         L.append(" ".join(buf))
@@ -241,7 +241,7 @@ def city_text(p, now, th):
         L.append("וְעַכְשָׁו, הֶמְשֵׁךְ הַשָּׁבוּעַ, יוֹם אַחַר יוֹם.")
     for d in later:
         lbl = f"מָחָר, {day_name(d)}" if d == now.date() + timedelta(days=1) else day_label(d)
-        L.append(f"{lbl}: {day_phrase(p, d, th)}.")
+        L.append(f"{lbl}{special(d)}: {day_phrase(p, d, th)}.")
     if later:
         wet = [d for d in later if rain_cat_day(p.day(d, "precipitation_sum"),
                                                 p.day(d, "precipitation_probability_max"), th) >= 2]
@@ -386,10 +386,10 @@ def national_text(regions, now, th, alerts):
             L.append(f"הַיּוֹם: {o}")
         n = night_text(regions, at(today, 19), th)
         if n:
-            L.append(("בְּלֵיל שַׁבָּת: " if friday_morning else "בַּלַּיְלָה: ") + n)
+            L.append(("בְּלֵיל שַׁבַּת קוֹדֶשׁ: " if friday_morning else "בַּלַּיְלָה: ") + n)
         o = day_overview(regions, tmr, th)
         if o:
-            L.append(f"{'בְּיוֹם שַׁבַּת קוֹדֶשׁ' if friday_morning else 'מָחָר, ' + day_name(tmr)}: {o}")
+            L.append(f"{'בְּיוֹם שַׁבַּת קוֹדֶשׁ' if friday_morning else 'מָחָר, ' + day_name(tmr)}{special(tmr)}: {o}")
         later = [today + timedelta(days=2)]
     else:
         n = night_text(regions, now.replace(minute=0, second=0, microsecond=0), th)
@@ -397,7 +397,7 @@ def national_text(regions, now, th, alerts):
             L.append(f"הַלַּיְלָה: {n}")
         o = day_overview(regions, tmr, th)
         if o:
-            L.append(f"מָחָר, {day_name(tmr)}: {o}")
+            L.append(f"מָחָר, {day_name(tmr)}{special(tmr)}: {o}")
         later = [today + timedelta(days=2), today + timedelta(days=3)]
     trend = []
     for d in later:
@@ -430,7 +430,7 @@ def week_day_lines(regions, cities_by_name, week_cities, today, th, days):
         levels, skies = day_levels(regions, d, th)
         if not levels:
             continue
-        s = f"{'מָחָר' if k == 1 else day_label(d)}: {coverage_text(levels, skies)}"
+        s = f"{'מָחָר' if k == 1 else day_label(d)}{special(d)}: {coverage_text(levels, skies)}"
         temps = [f"{bet(c)} {num(cities_by_name[c].day(d, 'temperature_2m_max'))}"
                  for c in week_cities if c in cities_by_name and cities_by_name[c].idx(d) is not None]
         if temps:
@@ -477,13 +477,13 @@ def shabbat_section(cities_by_name, shabbat_cities, today, th):
     ref = pts[0]
     ss_f, ss_s = ref.sunset(fri), ref.sunset(sat)
     wins = [
-        ("בְּעֶרֶב שַׁבָּת, בִּשְׁעוֹת הַהֲכָנָה", at(fri, 11), ss_f, "max"),
-        ("בְּלֵיל שַׁבָּת", ss_f, at(fri, 23, 59), "min"),
-        ("בְּיוֹם שַׁבַּת קוֹדֶשׁ בַּבֹּקֶר", at(sat, 7), at(sat, 12), "max"),
+        ("בְּעֶרֶב שַׁבַּת קוֹדֶשׁ, בִּשְׁעוֹת הַהֲכָנָה", at(fri, 11), ss_f, "max"),
+        ("בְּלֵיל שַׁבַּת קוֹדֶשׁ", ss_f, at(fri, 23, 59), "min"),
+        ("בְּבֹקֶר יוֹם שַׁבַּת קוֹדֶשׁ", at(sat, 7), at(sat, 12), "max"),
         ("בְּיוֹם שַׁבַּת קוֹדֶשׁ אַחַר הַצָּהֳרַיִם", at(sat, 12), ss_s, "max"),
-        ("בְּמוֹצָאֵי שַׁבָּת", ss_s, ss_s + timedelta(hours=3), "min"),
+        ("בְּמוֹצָאֵי שַׁבַּת קוֹדֶשׁ", ss_s, ss_s + timedelta(hours=3), "min"),
     ]
-    L = ["לִקְרַאת שַׁבָּת."]
+    L = ["לִקְרַאת שַׁבַּת קוֹדֶשׁ."]
     for label, s, e, kind in wins:
         stats = [(p, p.window(s, e)) for p in pts]
         stats = [(p, w) for p, w in stats if w]
@@ -742,10 +742,10 @@ def full_week_text(regions, cities, cfg, now, th, alerts):
     if now.hour < 12:
         o = day_overview(regions, today, th)
         if o:
-            L.append(f"הַיּוֹם, {day_name(today)}: {o}")
+            L.append(f"הַיּוֹם, {day_name(today)}{special(today)}: {o}")
         n = night_text(regions, max(now, at(today, 19)), th)
         if n:
-            L.append(("בְּלֵיל שַׁבָּת: " if friday_morning else "בַּלַּיְלָה: ") + n)
+            L.append(("בְּלֵיל שַׁבַּת קוֹדֶשׁ: " if friday_morning else "בַּלַּיְלָה: ") + n)
     else:
         n = night_text(regions, now.replace(minute=0, second=0, microsecond=0), th)
         if n:
@@ -754,7 +754,7 @@ def full_week_text(regions, cities, cfg, now, th, alerts):
     # מחר - מפורט
     o = day_overview(regions, tmr, th)
     if o:
-        L.append(f"{'בְּיוֹם שַׁבַּת קוֹדֶשׁ' if heb_day(tmr) == 6 else 'מָחָר, ' + day_name(tmr)}: {o}")
+        L.append(f"{'בְּיוֹם שַׁבַּת קוֹדֶשׁ' if heb_day(tmr) == 6 else 'מָחָר, ' + day_name(tmr)}{special(tmr)}: {o}")
 
     # ושאר השבוע, יום אחר יום
     last = 6 if now.hour < 12 else 7
@@ -766,7 +766,7 @@ def full_week_text(regions, cities, cfg, now, th, alerts):
             continue
         if k >= 3 and _uncertain(regions, d):
             unsure.append(d)
-        rest.append(f"{day_label(d)}: {o}")
+        rest.append(f"{day_label(d)}{special(d)}: {o}")
     if rest:
         L.append("וְעַכְשָׁו, הֶמְשֵׁךְ הַשָּׁבוּעַ, יוֹם אַחַר יוֹם.")
         L.extend(rest)

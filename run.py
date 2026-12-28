@@ -28,6 +28,8 @@ from wx import texts
 from wx.numbers import spell_numbers
 from wx.spelling import full_spelling
 from wx.pronounce import pronounce
+from wx import util
+from wx.special import fetch_special_days
 from wx.data import build_points, fetch_ensemble, fetch_models, fetch_points, fetch_yomtov_dates
 from wx.schedule import HolyCalendar, due_slot
 from wx.util import heb_day, log, warn
@@ -316,6 +318,11 @@ def main():
         warn("לא הצלחתי לבדוק חגים, משתמש ברשימה השמורה:", e)
         yomtov = state.get("yomtov", [])
     cal = HolyCalendar(jlm.sunset, yomtov, cfg["shabbat_guard"])
+    try:
+        state["special"] = fetch_special_days(sorted({now.year, (now + timedelta(days=8)).year}))
+    except Exception as e:  # noqa: BLE001
+        warn("לא הצלחתי לטעון ימים מיוחדים, משתמש ברשימה השמורה:", e)
+    util.SPECIAL.update(state.get("special", {}))
 
     # 3. האם עכשיו זמן עדכון?
     regions_basic = build_points(reg_cfgs, reg_fc)

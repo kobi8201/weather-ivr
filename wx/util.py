@@ -73,6 +73,16 @@ def heb_day(d):
     return (d.weekday() + 1) % 7
 
 
+# {'YYYY-MM-DD': 'שם היום המיוחד'} - נטען מ-run.py / edition.py (ראו wx/special.py)
+SPECIAL = {}
+
+
+def special(d):
+    """', פורים' אם יש ביום הזה משהו מיוחד, אחרת ''. לכותרות של יום בתחזית."""
+    name = SPECIAL.get(d.isoformat())
+    return f", {name}" if name else ""
+
+
 def day_name(d):
     """'יוֹם שְׁלִישִׁי' / 'יוֹם שַׁבַּת קוֹדֶשׁ'"""
     i = heb_day(d)
