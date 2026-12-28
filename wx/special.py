@@ -33,8 +33,18 @@ NAMES = [
 ]
 
 
+MONTHS = {
+    "Sh’vat": "שְׁבָט", "Adar": "אֲדָר", "Adar I": "אֲדָר רִאשׁוֹן", "Adar II": "אֲדָר שֵׁנִי",
+    "Nisan": "נִיסָן", "Iyyar": "אִיָּר", "Sivan": "סִיוָן", "Tamuz": "תַּמּוּז", "Av": "אָב",
+    "Elul": "אֱלוּל", "Cheshvan": "חֶשְׁוָן", "Kislev": "כִּסְלֵו", "Tevet": "טֵבֵת",
+}
+
+
 def spoken(title):
     """השם לאמירה, או '' אם זה לא יום שמציינים."""
+    if title.startswith("Rosh Chodesh "):
+        month = MONTHS.get(title[len("Rosh Chodesh "):])
+        return f"רֹאשׁ חֹדֶשׁ {month}" if month else "רֹאשׁ חֹדֶשׁ"
     if title.startswith("Chanukah"):
         # "n Candles" = ערב הדלקה; ביום עצמו זה היום ה-(n-1), ולכן הנר הראשון עוד לא חנוכה
         return "" if "1 Candle" in title else "חַג הַחֲנוּכָּה"
@@ -60,7 +70,7 @@ def fetch_special_days(years):
     for y in years:
         data = http_get_json("https://www.hebcal.com/hebcal", {
             "v": 1, "cfg": "json", "maj": "on", "min": "on", "mf": "on", "i": "on", "year": y,
-            "c": "off", "s": "off", "mod": "off", "nx": "off", "ss": "off",
+            "c": "off", "s": "off", "mod": "off", "nx": "on", "ss": "off",
         }, tries=3)
         for it in data.get("items", []):
             name = spoken(it.get("title", ""))
