@@ -241,6 +241,17 @@ def _same(group, g):
             and a["special"] == g["special"] and bool(_shared(group + [g])))
 
 
+# לשון רבים לימים שנאמרים יחד. הניקוד - שלא יישמע "בָּקָרִים"
+PLURAL = [("בוקר קר,", "בְּקָרִים קָרִים,"), ("יום נוח ויבש.", "ימים נוחים ויבשים."), ("מזג אוויר רגוע.", "רגוע.")]
+
+
+def together(sentence):
+    """המשפט המשותף לכמה ימים: "מזג האוויר דומה, בקרים קרים..." (בקשת המשתמש 29/12/2026)."""
+    for one, many in PLURAL:
+        sentence = sentence.replace(one, many)
+    return "מזג האוויר דומה, " + sentence
+
+
 def day_lines(data, days, now, salt=lambda n: n, tomorrow=False):
     """פסקה לכל יום; ימים רצופים עם אותן טמפרטורות ואותו משפט נאמרים יחד (בקשת המשתמש 29/12/2026)."""
     today, prev, groups = now.date(), _day(data, now.date()), []
@@ -258,7 +269,7 @@ def day_lines(data, days, now, salt=lambda n: n, tomorrow=False):
     for k, group in enumerate(groups):
         a, shared = group[0], _shared(group)
         label = ("מחר, " if tomorrow and k == 0 else "") + _join([g["label"] for g in group])
-        sentence = " ".join(shared)
+        sentence = " ".join(shared) if len(group) == 1 else together(" ".join(shared))
         quote = None if quoted else next((g["quote"] for g in group if g["quote"]), None)
         if quote:
             sentence, quoted = f"{sentence} {quote}", True

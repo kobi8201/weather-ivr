@@ -87,5 +87,7 @@ assert any(p.startswith("מחר, יום רביעי ויום חמישי: ") for p
 assert any(p.startswith("יום שישי: ") for p in lines) and any(p.startswith("יום שבת קודש: ") for p in lines)
 both = next(p for p in lines if p.startswith("יום שני ויום שלישי: "))
 assert both.count("לִבְשׁוּ חם") == 1 and both.count("בירושלים אַרְבַּע") == 0 and both.count("בירושלים עֶשֶׂר מַעֲלוֹת") == 1
+assert "יום שלישי: מזג האוויר דומה, בְּקָרִים קָרִים, " in both and "בוקר קר" not in both
+assert text.count("מזג האוויר דומה") == 2  # רק בימים שאוחדו
 assert "ביום שלישי: גשם" in both and "ביום שני:" not in both
 print("איחוד ימים זהים תקין")
