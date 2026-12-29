@@ -65,3 +65,27 @@ assert "תחזית מזג האוויר לשבת." in short and "ליל שבת:" 
 assert short.endswith("שבת שלום ובשורות טובות.")
 assert "בירושלים אַרְבָּעָה עָשָׂר מִילִימֶטְרִים" in edition.week_summary(data, now)
 print("מהדורה קצרה וגשם תקינים")
+
+
+def week(rows):
+    """rows = (מקסימום, מינימום, גשם) לכל יום מהיום והלאה; הגשם יורד בערב."""
+    start = date(2026, 12, 29)
+    days = [(start + timedelta(days=k)).isoformat() for k in range(len(rows))]
+    hours = [f"{d}T{h:02d}:00" for d in days for h in range(24)]
+    return [{"daily": {"time": days, "temperature_2m_max": [r[0] for r in rows], "temperature_2m_min": [r[1] for r in rows],
+                       "precipitation_sum": [r[2] for r in rows], "precipitation_probability_max": [0] * len(rows),
+                       "wind_gusts_10m_max": [20] * len(rows)},
+             "hourly": {"time": hours, "temperature_2m": [12] * len(hours), "cloud_cover": [10] * len(hours),
+                        "precipitation": [r[2] if h == 20 else 0 for r in rows for h in range(24)]}}] * 4
+
+
+now = datetime(2026, 12, 29, 18, 30)
+text = edition.build(cfg["edition"], week([(18, 10, 0), (18, 10, 0), (18, 10, 0), (20, 10, 0), (18, 10, 0), (16, 8, 0),
+                                          (16, 4, 0), (16, 4, 5)]), now, False)
+lines = text.split("\n\n")
+assert any(p.startswith("מחר, יום רביעי ויום חמישי: ") for p in lines)
+assert any(p.startswith("יום שישי: ") for p in lines) and any(p.startswith("יום שבת קודש: ") for p in lines)
+both = next(p for p in lines if p.startswith("יום שני ויום שלישי: "))
+assert both.count("לִבְשׁוּ חם") == 1 and both.count("בירושלים אַרְבַּע") == 0 and both.count("בירושלים עֶשֶׂר מַעֲלוֹת") == 1
+assert "ביום שלישי: גשם" in both and "ביום שני:" not in both
+print("איחוד ימים זהים תקין")

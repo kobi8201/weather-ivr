@@ -182,8 +182,8 @@ def _join(names):
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " ו" + names[-1]
 
 
-def day_sentence(vals, prev, n, today):
-    """(משמעותי?, משפטים שימושיים על היום). n = מספר היום ברשימה, לגיוון."""
+def day_parts(vals, prev, n, today):
+    """(משמעותי?, רשימת משפטים שימושיים על היום, יום רגוע?). n = מספר היום ברשימה, לגיוון."""
     names = [r[0] for r in REGIONS]
     wet = [names[i] for i, v in enumerate(vals) if v["mm"] >= 1]
     drip = [names[i] for i, v in enumerate(vals) if v["mm"] < 1 and v["prob"] >= 50]
@@ -214,9 +214,10 @@ def day_sentence(vals, prev, n, today):
     if vals[low_i]["min"] <= 5:
         low = rnd(vals[low_i]["min"])
         s.append(f"{pick(COLD_MORNING, today, n)}, {names[low_i]} יורדים {prefix('ל', num(low))} מַעֲלוֹת, {pick(DRESS, today, n)}")
-    if not s:
+    calm = not s
+    if calm:
         s.append(CALM[n % len(CALM)].format(feel=feel(avg)))
-    return big, " ".join(s[:3])
+    return big, s[:3], calm
 
 
 def temps_line(vals, today=None, first=False):
@@ -224,6 +225,50 @@ def temps_line(vals, today=None, first=False):
     deg = "מַעֲלָה אַחַת" if vals[0]["avg"] == 1 else f"{num(vals[0]['avg'])} מַעֲלוֹת"
     return (f"{head}בירושלים {deg}, במרכז {num(vals[1]['avg'])}, "
             f"בצפון {num(vals[2]['avg'])}, ובדרום {num(vals[3]['avg'])}.")
+
+
+def _shared(group):
+    """המשפטים שמשותפים לכל ימי הקבוצה. בימים רגועים הניסוח מתחלף אבל המשמעות אחת - לוקחים את הראשון."""
+    if all(g["calm"] for g in group):
+        return group[0]["parts"]
+    return [p for p in group[0]["parts"] if all(p in g["parts"] for g in group)]
+
+
+def _same(group, g):
+    """האם היום ממשיך את הקבוצה: אותן טמפרטורות בכל האזורים, אותה חשיבות, ולפחות משפט משותף."""
+    a = group[0]
+    return ([v["avg"] for v in a["vals"]] == [v["avg"] for v in g["vals"]] and a["big"] == g["big"]
+            and a["special"] == g["special"] and bool(_shared(group + [g])))
+
+
+def day_lines(data, days, now, salt=lambda n: n, tomorrow=False):
+    """פסקה לכל יום; ימים רצופים עם אותן טמפרטורות ואותו משפט נאמרים יחד (בקשת המשתמש 29/12/2026)."""
+    today, prev, groups = now.date(), _day(data, now.date()), []
+    for n, d in enumerate(days):
+        vals = _day(data, d)
+        big, parts, calm = day_parts(vals, prev, salt(n), today)
+        g = {"label": "יום שבת קודש" if heb_day(d) == 6 else f"יום {DAY_NAMES[heb_day(d)]}", "vals": vals,
+             "big": big, "parts": parts, "calm": calm, "special": special(d), "quote": quote_for(vals, prev, today)}
+        if groups and _same(groups[-1], g):
+            groups[-1].append(g)
+        else:
+            groups.append([g])
+        prev = vals
+    out, quoted = [], False
+    for k, group in enumerate(groups):
+        a, shared = group[0], _shared(group)
+        label = ("מחר, " if tomorrow and k == 0 else "") + _join([g["label"] for g in group])
+        sentence = " ".join(shared)
+        quote = None if quoted else next((g["quote"] for g in group if g["quote"]), None)
+        if quote:
+            sentence, quoted = f"{sentence} {quote}", True
+        line = f"{'שימו לב, ' if a['big'] else ''}{label}{a['special']}: {sentence} {temps_line(a['vals'], today, k == 0)}"
+        for g in group:  # מה שמיוחד רק לאחד הימים
+            extra = [] if g["calm"] else [p for p in g["parts"] if p not in shared]
+            if extra:
+                line += f" ב{g['label']}: {' '.join(extra)}"
+        out.append(line)
+    return out
 
 
 def tonight_line(data, now):
@@ -314,20 +359,7 @@ def build(cfg, data, now, motzash, kinneret=None):
     out.append(tonight_line(data, now))
 
     days = [now.date() + timedelta(days=k) for k in range(1, 8)]
-    prev = _day(data, now.date())
-    quoted = False
-    for n, d in enumerate(days):
-        vals = _day(data, d)
-        wd = DAY_NAMES[heb_day(d)]
-        label = "יום שבת קודש" if wd == "שבת" else f"יום {wd}"
-        if n == 0:
-            label = f"מחר, {label}"
-        big, sentence = day_sentence(vals, prev, n, now.date())
-        quote = None if quoted else quote_for(vals, prev, now.date())
-        if quote:
-            sentence, quoted = f"{sentence} {quote}", True
-        out.append(f"{'שימו לב, ' if big else ''}{label}{special(d)}: {sentence} {temps_line(vals, now.date(), n == 0)}")
-        prev = vals
+    out += day_lines(data, days, now, tomorrow=True)
 
     events = special_events(cfg, days)
     if events:
@@ -350,17 +382,7 @@ def build_holy(cfg, data, now, holy, yomtov):
            f"אנחנו כאן עם תחזית מזג האוויר {what}."]
     night = "ליל שבת" if heb_day(holy[0]) == 6 else "ליל החג"
     out.append(f"{night}: {tonight_line(data, now).split(': ', 1)[1]}")
-    prev = _day(data, now.date())
-    quoted = False
-    for n, d in enumerate(holy):
-        vals = _day(data, d)
-        label = "יום שבת קודש" if heb_day(d) == 6 else f"יום {DAY_NAMES[heb_day(d)]}"
-        big, sentence = day_sentence(vals, prev, 4 + n % 2, now.date())  # משפטי רגיעה שמתאימים לשבת
-        quote = None if quoted else quote_for(vals, prev, now.date())
-        if quote:
-            sentence, quoted = f"{sentence} {quote}", True
-        out.append(f"{'שימו לב, ' if big else ''}{label}{special(d)}: {sentence} {temps_line(vals, now.date(), n == 0)}")
-        prev = vals
+    out += day_lines(data, holy, now, salt=lambda n: 4 + n % 2)  # משפטי רגיעה שמתאימים לשבת
     events = special_events(cfg, holy)
     if events:
         out.append(" ".join(events))
