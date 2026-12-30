@@ -44,6 +44,20 @@ def target_for(d, cfg, cal):
     return datetime(d.year, d.month, d.day, h, m), False
 
 
+PREPARE = timedelta(minutes=70)   # מתי מתחילים להכין לפני שעת העלייה (המפעיל בודק כל 20 דקות)
+ROUND = timedelta(minutes=20)     # זמן לסבב הפקה ובדיקה נוסף; אם לא נשאר - מסתפקים במה שיש, כדי לא לאחר
+
+
+def may_start(now, t, cal):
+    """האם להתחיל להכין את המהדורה של שעה t. אחרי איחור של יותר מ-3 שעות מוותרים; לא בשבת ובחג."""
+    return t - PREPARE <= now <= t + timedelta(hours=3) and not cal.blocked(now)
+
+
+def seconds_until(t, clock):
+    """כמה לחכות עד t, לפי השעה ברגע הזה ולא לפי השעה שבה התחילה ההכנה."""
+    return max(0.0, (t - clock()).total_seconds())
+
+
 def trim_pauses(path, longest):
     """מקצר רק שתיקות ארוכות (מעל longest שניות). לא נוגע בדיבור. אם נכשל - נשאר המקור."""
     if not longest:
@@ -114,10 +128,13 @@ def small_copy(path):
         return path
 
 
-def gemini_take(cfg, text, base):
+def gemini_take(cfg, text, base, time_left=None):
     """מפיק כמה גרסאות, הבודק של Gemini שומע את כולן ובוחר את הטובה ביותר. הנוסח לא משתנה."""
     ec, best, failed, began = cfg["edition"], None, None, time.time()
     for r in range(ec.get("check_rounds", 2)):
+        if best and time_left and time_left() < ROUND.total_seconds():
+            log("אין זמן לסבב נוסף לפני שעת העלייה - ממשיכים עם הגרסה הטובה שיש.")
+            break
         paths = []
         with ThreadPoolExecutor(ec.get("takes", 3)) as pool:
             jobs = [pool.submit(one_take, cfg, text, f"{base}{r}{k}.wav") for k in range(ec.get("takes", 3))]
@@ -152,10 +169,10 @@ def gemini_take(cfg, text, base):
     return base + ".wav"
 
 
-def make_voice(cfg, text, base):
+def make_voice(cfg, text, base, time_left=None):
     """רק הקול שאושר (Charon). קול גיבוי של מיקרוסופט - רק אם fallback_voice=true."""
     try:
-        return gemini_take(cfg, text, base), "Gemini"
+        return gemini_take(cfg, text, base, time_left), "Gemini"
     except Exception as e:  # noqa: BLE001
         warn("Gemini נכשל:", e)
     if not cfg["edition"].get("fallback_voice"):
@@ -165,13 +182,14 @@ def make_voice(cfg, text, base):
     return (base + ".mp3", "Microsoft") if ok else (None, None)
 
 
-def upload(cfg, cal, state, target, now, audio, engine):
+def upload(cfg, cal, state, target, clock, audio, engine):
     ec = cfg["edition"]
-    if now < target[0]:
-        wait = (target[0] - now).total_seconds()
+    wait = seconds_until(target[0], clock)
+    if wait:
         log(f"ממתין {wait / 60:.0f} דקות עד {target[0]:%H:%M}")
         time.sleep(wait)
-    if cal.blocked(max(now, target[0])):
+    now = max(clock(), target[0])
+    if cal.blocked(now):
         log("שבת או חג - לא מעלים.")
         return
     # קו נפרד: בלי נפילה לקו הראשי, כדי שלא יעלה בטעות למקום הלא נכון
@@ -221,7 +239,12 @@ def main():
     start = ec.get("start_date")
     city = next(c for m in cfg["city_menus"] for c in m["cities"] if c["name"] == "יְרוּשָׁלַיִם")
     fc = fetch_points([city])
-    now = datetime.fromisoformat(args.now) if args.now else israel_now(fc[0].get("utc_offset_seconds", 7200))
+    offset = fc[0].get("utc_offset_seconds", 7200)
+    now = datetime.fromisoformat(args.now) if args.now else israel_now(offset)
+
+    def clock():
+        return israel_now(offset)
+
     jlm = build_points([city], fc)[0]
     try:
         yomtov = fetch_yomtov_dates(sorted({now.year, (now + timedelta(days=3)).year}))
@@ -249,8 +272,7 @@ def main():
             log("אין מהדורה שמחכה.")
             return
         t = target[0]
-        # מתחילים עד 40 דקות לפני הזמן וממתינים; אחרי איחור של יותר מ-3 שעות מוותרים
-        if not (t - timedelta(minutes=40) <= now <= t + timedelta(hours=3)):
+        if not may_start(now, t, cal):
             log(f"המהדורה הבאה ב-{t:%H:%M}.")
             return
     if args.publish:
@@ -262,7 +284,7 @@ def main():
             sys.exit("הקובץ המאושר לא נמצא.")
         if target[0] - now > timedelta(minutes=40):
             sys.exit(f"מוקדם מדי - אפשר להעלות מ-40 דקות לפני {target[0]:%H:%M}.")
-        upload(cfg, cal, state, target, now, slow_down(args.publish, args.publish_tempo), "מאושר")
+        upload(cfg, cal, state, target, clock, slow_down(args.publish, args.publish_tempo), "מאושר")
         return
     if not testing and (ec.get("require_approval") or now.date().isoformat() < ec.get("auto_from", "")):
         log("המהדורה ממתינה לאישור - לא מעלים אוטומטית.")
@@ -284,14 +306,15 @@ def main():
     log(text)
     if args.text:
         return
-    audio, engine = make_voice(cfg, text, os.path.join(OUT, "edition", "last"))
+    audio, engine = make_voice(cfg, text, os.path.join(OUT, "edition", "last"),
+                               None if testing else lambda: seconds_until(target[0], clock))
     if args.test:
         log(f"בדיקה בלבד, לא הועלה. קול: {engine}, קובץ: {audio}")
         sys.exit(0 if engine == "Gemini" else 1)
     if not audio:
         sys.exit("אין קול - לא מעלים, העדכון הקודם נשאר בקו.")
 
-    upload(cfg, cal, state, target, now, audio, engine)
+    upload(cfg, cal, state, target, clock, audio, engine)
 
 
 if __name__ == "__main__":

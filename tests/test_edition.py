@@ -91,3 +91,48 @@ assert "יום שלישי: מזג האוויר דומה, בְּקָרִים קָ
 assert text.count("מזג האוויר דומה") == 2  # רק בימים שאוחדו
 assert "ביום שלישי: גשם" in both and "ביום שני:" not in both
 print("איחוד ימים זהים תקין")
+
+
+# שעת העלייה מדויקת (30/12/2026 עלה ב-19:20: ההמתנה חושבה לפי שעת ההתחלה, והריצה נעצרה אחרי 45 דקות)
+seven = datetime(2026, 12, 30, 19, 0)
+assert runner.may_start(datetime(2026, 12, 30, 17, 50), seven, cal) and not runner.may_start(datetime(2026, 12, 30, 17, 49), seven, cal)
+motzash = runner.target_for(date(2027, 1, 2), cfg, cal)[0]
+assert not runner.may_start(datetime(2027, 1, 2, 17, 34), motzash, cal)  # עדיין שבת
+assert runner.may_start(datetime(2027, 1, 2, 17, 35), motzash, cal)
+assert runner.seconds_until(seven, lambda: datetime(2026, 12, 30, 18, 43)) == 17 * 60
+assert runner.seconds_until(seven, lambda: datetime(2026, 12, 30, 19, 5)) == 0
+
+# הרצה מדומה: ההכנה נמשכת 17 דקות מ-18:26, וההעלאה חייבת להיות ב-19:00 בדיוק
+clock_now, sent = [datetime(2026, 12, 30, 18, 43)], []
+
+
+class FakeLine:
+    def __init__(self, *a): pass
+    def check_login(self): pass
+    def upload_next(self, folder, audio):
+        sent.append(clock_now[0])
+        return folder
+
+
+runner.Yemot, runner.STATE = FakeLine, os.devnull
+runner.time = type("T", (), {"sleep": staticmethod(lambda s: clock_now.__setitem__(0, clock_now[0] + timedelta(seconds=s))),
+                             "time": staticmethod(lambda: 0)})
+os.environ.update(EDITION_YEMOT_NUMBER="x", EDITION_YEMOT_PASSWORD="x")
+state = {}
+runner.upload(cfg, cal, state, (seven, False), lambda: clock_now[0], "x.wav", "בדיקה")
+assert sent == [seven] and state["last_date"] == "2026-12-30"
+
+# סבב הפקה שני רק אם נשאר זמן
+rounds = []
+runner.one_take = lambda c, t, p: rounds.append(p) or p
+runner.small_copy = lambda p: p
+runner.checker.choose = lambda paths, *a: ([[{"heard": "x"}] for _ in paths], 0, "בדיקה")
+runner.ear.check = lambda *a: []
+runner.shutil = type("S", (), {"copy": staticmethod(lambda *a: None)})
+import tempfile  # noqa: E402
+with tempfile.TemporaryDirectory() as tmp:
+    for left, expected in ((None, 6), (lambda: 3600, 6), (lambda: 600, 3)):
+        rounds.clear()
+        runner.gemini_take(cfg, "x", os.path.join(tmp, "last"), left)
+        assert len(rounds) == expected, (expected, rounds)
+print("שעת עלייה מדויקת תקינה")
