@@ -17,7 +17,9 @@ feminine form (esre, never asar or eser; listen closely to "ahat esre"), any num
 "santimetrim" not in the masculine form, or any number distorted; swallowed or blurred consonants (especially khet heard as he,
 e.g. "habit'honi" instead of "habitkhoni"); wrong vowel or stress; skipped or added words.
 Do not report style, speed or acceptable colloquial speech. Already approved, never report: "yirei hashem",
-"parshat" or "parashat", masculine numbers in the Hebrew calendar date (e.g. "esrim ushnayim betevet"),
+"parshat" or "parashat", "bet" or "beyt" for the letter name.
+The Hebrew calendar date is spoken as letter names (e.g. "kaf bet betevet"); report it if spoken as a number or with "khaf".
+Also approved:
 the voice, the wording. Then choose the clearest and most natural take.
 Answer with JSON only:
 {{"takes":[{{"take":1,"errors":[{{"time":"0:00","heard":"...","expected":"..."}}]}}],"best":1}}

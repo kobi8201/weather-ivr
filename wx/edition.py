@@ -118,6 +118,8 @@ def spoken_numbers(text):
 
 def tts_text(text):
     """תיקוני הגייה לקול Gemini שהמשתמש אישר - לא לתצוגה."""
+    for letter, sound in LETTERS_TTS.items():
+        text = text.replace(letter, sound)
     parts = []
     for p in text.split("\n\n"):
         if p.startswith(("בשורה חשובה", "שימו לב")):  # ההפסקות שהיו בהקלטה המאושרת
@@ -405,12 +407,25 @@ def _table(path, d):
         return None
 
 
+# התאריך העברי נאמר באותיות, "כף בית בטבת", ולא במספר (תיקון המשתמש 1/1/2027)
+LETTERS = ["", "אָלֶף", "בֵּית", "גִּימֶל", "דָּלֶת", "הֵא", "וָו", "זַיִן", "חֵית", "טֵית"]
+LETTER_TENS = ["", "יוּד", "כָּף", "לָמֶד"]
+LETTERS_TTS = {"בֵּית": "בֵּט", "חֵית": "חֵט", "טֵית": "טֵט"}  # שיישמע bet ולא beyt
+
+
+def letters(day):
+    """יום בחודש בשמות האותיות: 22 -> כף בית, 15 -> טית וו."""
+    if day in (15, 16):
+        return f"{LETTERS[9]} {LETTERS[day - 9]}"
+    return f"{LETTER_TENS[day // 10]} {LETTERS[day % 10]}".strip()
+
+
 def heb_date(friday):
-    """'עשרים ושניים בטבת' ליום שישי, או '' מחוץ ללוח (2027-2046, Hebcal מוצלב עם pyluach)."""
+    """'כף בית בטבת' ליום שישי, או '' מחוץ ללוח (2027-2046, Hebcal מוצלב עם pyluach)."""
     found = _table(HEBDATES_FILE, friday)
     if not found:
         return ""
-    return f"{num(found[0], male=True)} {IN_MONTH[found[1]]}".replace(" וְחֲ", " וַחֲ")
+    return f"{letters(found[0])} {IN_MONTH[found[1]]}"
 
 
 def parasha(shabbat):
@@ -423,7 +438,7 @@ def parasha(shabbat):
 
 
 def erev_shabbat(today):
-    """', עשרים ושניים בטבת, ערב שבת קודש, שבת מברכים, פרשת ...' ליום שישי; ריק בשאר הימים (בקשת המשתמש 1/1/2027)."""
+    """', כף בית בטבת, ערב שבת קודש, שבת מברכים, פרשת ...' ליום שישי; ריק בשאר הימים (בקשת המשתמש 1/1/2027)."""
     if heb_day(today) != 5:
         return ""
     found, day = parasha(today + timedelta(days=1)), heb_date(today)
