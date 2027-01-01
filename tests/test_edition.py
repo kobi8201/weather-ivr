@@ -61,14 +61,17 @@ def fake(days):
 now = datetime(2027, 1, 1, 7, 30)
 data = fake([(now.date() + timedelta(days=k)).isoformat() for k in range(-6, 3)])
 short = edition.build_holy(cfg["edition"], data, now, [date(2027, 1, 2)], set())
-assert "תחזית מזג האוויר לשבת." in short and "ליל שבת קודש:" in short and "יום ראשון" not in short
+assert "תחזית מזג האוויר לשבת קודש." in short and "\n\nבליל שבת קודש:" in short and "יום ראשון" not in short
 assert short.endswith("שבת שלום ובשורות טובות.")
 assert "בירושלים אַרְבָּעָה עָשָׂר מִילִימֶטְרִים" in edition.week_summary(data, now)
-assert "היום יום שישי, ערב שבת קודש, שבת מְבָרְכִים, פָּרָשַׁת שְׁמוֹת. אנחנו כאן" in short
-assert edition.erev_shabbat(date(2027, 1, 8)) == ", ערב שבת קודש, פָּרָשַׁת וָאֵרָא"
-assert edition.erev_shabbat(date(2027, 4, 23)) == ", ערב שבת קודש"  # שבת חול המועד פסח: אין פרשה
+assert "היום יום שישי, עֶשְׂרִים וּשְׁנַיִם בְּטֵבֵת, ערב שבת קודש, שבת מְבָרְכִים, פָּרָשַׁת שְׁמוֹת. אנחנו כאן" in short
+assert edition.erev_shabbat(date(2027, 1, 8)) == ", עֶשְׂרִים וְתִּשְׁעָה בְּטֵבֵת, ערב שבת קודש, פָּרָשַׁת וָאֵרָא"
+assert edition.erev_shabbat(date(2027, 4, 23)) == ", שִׁשָּׁה עָשָׂר בְּנִיסָן, ערב שבת קודש"  # שבת חול המועד פסח: אין פרשה
 assert edition.erev_shabbat(date(2027, 1, 7)) == ""
+assert edition.heb_date(date(2027, 7, 30)) == "עֶשְׂרִים וַחֲמִשָּׁה בְּתַמּוּז"
 assert edition.erev_shabbat(date(2060, 1, 2)) == ", ערב שבת קודש"  # מחוץ ללוח: לא מנחשים
+with open(edition.HEBDATES_FILE, encoding="utf-8") as f:
+    assert all(edition.heb_date(date.fromisoformat(k)) for k in json.load(f))  # לכל חודש יש שם
 print("מהדורה קצרה וגשם תקינים")
 
 
