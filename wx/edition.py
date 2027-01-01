@@ -3,7 +3,9 @@
 
 build(...) מחזיר טקסט בכתיב תקני. tts_text() מוסיף תיקוני הגייה לקול בלבד.
 """
+import json
 import math
+import os
 import re
 from datetime import date, datetime, timedelta
 
@@ -384,14 +386,43 @@ def build(cfg, data, now, motzash, kinneret=None):
     return "\n\n".join(out)
 
 
+PARASHA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "parasha.json")
+
+
+def parasha(shabbat):
+    """(שם הפרשה, שבת מברכים?) לפי מנהג ארץ ישראל, או None: שבת של חג או תאריך שאינו בלוח.
+
+    הלוח (2027-2046) נבנה מ-Hebcal והוצלב עם pyluach: כל 1,044 השבתות זהות בשני המקורות.
+    """
+    try:
+        with open(PARASHA_FILE, encoding="utf-8") as f:
+            found = json.load(f).get(shabbat.isoformat())
+    except (OSError, ValueError) as e:
+        warn("לוח הפרשות לא נקרא:", e)
+        return None
+    return tuple(found) if found else None
+
+
+def erev_shabbat(today):
+    """', ערב שבת קודש, שבת מברכים, פרשת ...' ליום שישי; ריק בשאר הימים (בקשת המשתמש 1/1/2027)."""
+    if heb_day(today) != 5:
+        return ""
+    found = parasha(today + timedelta(days=1))
+    if not found:
+        return ", ערב שבת קודש"
+    name, mevarchim = found
+    return f", ערב שבת קודש,{' שבת מְבָרְכִים,' if mevarchim else ''} פָּרָשַׁת {name}"
+
+
 def build_holy(cfg, data, now, holy, yomtov):
     """מהדורה קצרה לשישי ולערב חג: רק ימי השבת והחג עצמם. holy = רשימת הימים, yomtov = תאריכי החגים."""
     shabbat = any(heb_day(d) == 6 for d in holy)
     chag = any(d.isoformat() in yomtov for d in holy)
     what = "לשבת ולחג" if shabbat and chag else "לחג" if chag else "לשבת"
-    out = [f"בוקר טוב לכל חברי הקו הביטחוני של יראי השם. היום יום {DAY_NAMES[heb_day(now.date())]}. "
+    out = [f"בוקר טוב לכל חברי הקו הביטחוני של יראי השם. היום יום {DAY_NAMES[heb_day(now.date())]}"
+           f"{erev_shabbat(now.date())}. "
            f"אנחנו כאן עם תחזית מזג האוויר {what}."]
-    night = "ליל שבת" if heb_day(holy[0]) == 6 else "ליל החג"
+    night = "ליל שבת קודש" if heb_day(holy[0]) == 6 else "ליל החג"
     out.append(f"{night}: {tonight_line(data, now).split(': ', 1)[1]}")
     out += day_lines(data, holy, now, salt=lambda n: 4 + n % 2)  # משפטי רגיעה שמתאימים לשבת
     events = special_events(cfg, holy)

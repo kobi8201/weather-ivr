@@ -61,9 +61,14 @@ def fake(days):
 now = datetime(2027, 1, 1, 7, 30)
 data = fake([(now.date() + timedelta(days=k)).isoformat() for k in range(-6, 3)])
 short = edition.build_holy(cfg["edition"], data, now, [date(2027, 1, 2)], set())
-assert "תחזית מזג האוויר לשבת." in short and "ליל שבת:" in short and "יום ראשון" not in short
+assert "תחזית מזג האוויר לשבת." in short and "ליל שבת קודש:" in short and "יום ראשון" not in short
 assert short.endswith("שבת שלום ובשורות טובות.")
 assert "בירושלים אַרְבָּעָה עָשָׂר מִילִימֶטְרִים" in edition.week_summary(data, now)
+assert "היום יום שישי, ערב שבת קודש, שבת מְבָרְכִים, פָּרָשַׁת שְׁמוֹת. אנחנו כאן" in short
+assert edition.erev_shabbat(date(2027, 1, 8)) == ", ערב שבת קודש, פָּרָשַׁת וָאֵרָא"
+assert edition.erev_shabbat(date(2027, 4, 23)) == ", ערב שבת קודש"  # שבת חול המועד פסח: אין פרשה
+assert edition.erev_shabbat(date(2027, 1, 7)) == ""
+assert edition.erev_shabbat(date(2060, 1, 2)) == ", ערב שבת קודש"  # מחוץ ללוח: לא מנחשים
 print("מהדורה קצרה וגשם תקינים")
 
 
