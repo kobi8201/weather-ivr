@@ -1,0 +1,29 @@
+name: הורדת הקלטה מהקו לבדיקה
+
+on:
+  workflow_dispatch:
+    inputs:
+      file:
+        description: "מספר הקובץ בשלוחת המהדורה, למשל 106363"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          FILE: ${{ inputs.file }}
+          EDITION_YEMOT_NUMBER: ${{ secrets.EDITION_YEMOT_NUMBER }}
+          EDITION_YEMOT_PASSWORD: ${{ secrets.EDITION_YEMOT_PASSWORD }}
+          PYTHONIOENCODING: utf-8
+        run: python3 fetch.py "$FILE"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: line-recording
+          path: fetched.wav
+          retention-days: 1
